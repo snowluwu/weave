@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="external">
+      <UniqueIdentifier>{E99DF34D-4F61-546B-92BF-AFAD16DE7A87}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="external\minhook">
+      <UniqueIdentifier>{B50465E1-312A-566D-AE6D-A520EDAC6961}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="external\minhook\src">
+      <UniqueIdentifier>{3B07C63D-CDFC-568E-9A1D-67660A3D88AF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="external\minhook\src\hde">
+      <UniqueIdentifier>{CB0D88EA-AF9F-537A-A3FC-029C771BA7D1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{B4104182-C924-541D-A9CD-B77F95CDAC8D}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{E05EA30F-39DB-5E0E-A2B9-6C7B4AC72FB9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core">
+      <UniqueIdentifier>{4CA117E9-C5AD-5E55-8591-5A486D63930A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\hook">
+      <UniqueIdentifier>{81C0272E-2D96-592D-9AC7-78E3018D74CF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\net">
+      <UniqueIdentifier>{EA76C320-1E25-59F1-82E9-9800B8E70BBD}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\core\config.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\logger.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\runtime.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\utils.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\async.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\hooks.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\tcp.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\udp.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\socks5.cpp">
+      <Filter>src\net</Filter>
+    </ClCompile>
+    <ClCompile Include="external\minhook\src\buffer.c">
+      <Filter>external\minhook\src</Filter>
+    </ClCompile>
+    <ClCompile Include="external\minhook\src\hook.c">
+      <Filter>external\minhook\src</Filter>
+    </ClCompile>
+    <ClCompile Include="external\minhook\src\trampoline.c">
+      <Filter>external\minhook\src</Filter>
+    </ClCompile>
+    <ClCompile Include="external\minhook\src\hde\hde64.c">
+      <Filter>external\minhook\src\hde</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\weave.h">
+      <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="src\core\config.hpp">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\logger.hpp">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\runtime.hpp">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\utils.hpp">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\async.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\hooks.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\tcp.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\udp.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\net\socks5.hpp">
+      <Filter>src\net</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\version.rc">
+      <Filter>src</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+</Project>
