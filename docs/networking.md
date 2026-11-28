@@ -26,10 +26,15 @@ SOCKS5 UDP fragmentation is unsupported. Packets with a nonzero fragmentation fi
 
 ## Intercepted APIs
 
-The current hooks cover `connect`, `WSAConnect` without connect data or QoS, `bind`, `closesocket`, `send`, `recv`, `sendto`, `recvfrom`, `WSASend`, `WSARecv`, `WSASendTo`, `WSARecvFrom`, `select`, `WSAPoll`, `getsockopt`, `getpeername`, `WSAEventSelect`, `WSAAsyncSelect`, `WSAEnumNetworkEvents`, `WSAGetOverlappedResult`, `ioctlsocket`, `CreateIoCompletionPort`, `GetQueuedCompletionStatus`, `GetQueuedCompletionStatusEx`, `GetOverlappedResult`, `GetOverlappedResultEx` and `CancelIoEx`. These hooks also support the corresponding event, completion routine and IOCP handling implemented for managed operations.
+| Area | Intercepted functions |
+| --- | --- |
+| Socket setup and identity | `connect`, `WSAConnect` without connect data or QoS, `bind`, `closesocket`, `getsockopt`, `getpeername`, `ioctlsocket` |
+| Send and receive | `send`, `recv`, `sendto`, `recvfrom`, `WSASend`, `WSARecv`, `WSASendTo`, `WSARecvFrom` |
+| Readiness and notifications | `select`, `WSAPoll`, `WSAEventSelect`, `WSAAsyncSelect`, `WSAEnumNetworkEvents` |
+| Completion and cancellation | `WSAGetOverlappedResult`, `CreateIoCompletionPort`, `GetQueuedCompletionStatus`, `GetQueuedCompletionStatusEx`, `GetOverlappedResult`, `GetOverlappedResultEx`, `CancelIoEx` |
 
 This list does not imply that every mode or combination of these APIs is supported. `ConnectEx`, Registered I/O (RIO), general IPv6 proxying and other networking stacks are outside the current scope. Check the application's actual networking path before relying on interception.
 
 ## Authentication
 
-Weave supports SOCKS5 without credentials and username/password authentication. Supply both username and password, or neither. The API does not encrypt credentials; transport security depends on the connection to the proxy.
+Weave supports SOCKS5 without credentials and username/password authentication. Supply both username and password, or neither. Weave uses plain SOCKS5. Credentials and proxied traffic on the connection to the proxy have no additional encryption from Weave. Application protocols such as TLS can still protect their own payloads.

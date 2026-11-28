@@ -1,13 +1,19 @@
 # Builds and Releases
 
-## Build Configurations
+## Build configurations
+
+Open a Visual Studio 2022 Developer PowerShell with the C++ desktop workload and Windows SDK installed. From the repository root, initialize MinHook and build the desired configuration.
+
+```powershell
+git submodule update --init --recursive
+```
 
 ```powershell
 msbuild weave.sln /p:Configuration=Debug /p:Platform=x64
 msbuild weave.sln /p:Configuration=Release /p:Platform=x64
 ```
 
-Use Visual Studio 2022 with the C++ desktop workload and Windows SDK. Intermediate files go to `build/x64/<configuration>` and outputs to `dist/x64/<configuration>`. Clone or update submodules recursively to obtain MinHook.
+Intermediate files go to `build/x64/<configuration>` and outputs to `dist/x64/<configuration>`.
 
 ## Versioning
 

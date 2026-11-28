@@ -8,7 +8,7 @@
 
 ## Get the SDK
 
-Download `weave-sdk-x64.zip` from the project's releases, or build from source:
+Download `weave-sdk-x64.zip` from [Releases](https://github.com/snowluwu/weave/releases), or build from source:
 
 ```powershell
 git clone --recurse-submodules https://github.com/snowluwu/weave.git
@@ -24,7 +24,7 @@ Add `include` to the compiler's include directories, add the directory containin
 
 ## Start and Stop
 
-This minimal C++ example starts the library, leaves a place for application work, and then shuts it down. Real applications must close their sockets and wait for outstanding I/O before calling `Stop`.
+This minimal C++ example starts the library, leaves a place for application work, and then shuts it down. A successful `Start` confirms initialization. Proxy reachability and credentials are checked when the application makes a proxied connection. Real applications must close their sockets and wait for outstanding I/O before calling `Stop`.
 
 ```cpp
 #include <cstdio>

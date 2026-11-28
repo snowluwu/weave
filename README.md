@@ -1,57 +1,27 @@
-# Weave: SOCKS5 Proxy Library for Windows
+# Weave
 
-**Weave** adds SOCKS5 proxy support to Windows applications through Winsock interception. It handles TCP and UDP connections inside the host process and exposes a C API with C++ wrappers.
+Weave is a Windows x64 library that adds SOCKS5 proxying to an application by intercepting Winsock calls inside its process. It exposes a C API and C++ wrappers. [Droute](https://github.com/snowluwu/droute) uses it to proxy Discord traffic.
 
-One project using **Weave** is [Discord Droute](https://github.com/snowluwu/droute).
+Weave supports SOCKS5 CONNECT and UDP ASSOCIATE for supported IPv4 traffic, including selected asynchronous Winsock and IOCP paths. UDP requires a SOCKS5 server with a reachable UDP relay. IPv6 and traffic outside the supported paths can go directly. See [Networking](docs/networking.md) for routing rules and API coverage.
 
-## Features
+## Quick start
 
-- **TCP and UDP:** SOCKS5 CONNECT and UDP ASSOCIATE for supported IPv4 traffic.
-- **Asynchronous I/O:** Support for the intercepted Winsock event, completion routine and IOCP paths.
-- **UDP reconnection:** Attempts to restore associations after the proxy connection is lost.
-- **Explicit lifecycle:** Configure, start and stop interception from the host application.
-- **Host-controlled logs:** Asynchronous log delivery through a callback.
-
-Requires Windows x64 and a running SOCKS5 proxy. UDP traffic requires proxy support for UDP ASSOCIATE. See [Networking](docs/networking.md) for routing rules and supported APIs.
-
-## Quick Start
+1. Download the SDK from [Releases](https://github.com/snowluwu/weave/releases) or [build it from source](docs/builds-and-releases.md).
+2. Include `weave.h`, link `weave_proxy.lib`, and deploy the matching `weave_proxy.dll` beside the executable.
+3. Call `weave::Configure` and `weave::Start` from normal application code before networking begins. See the [C++ example](docs/getting-started.md#start-and-stop).
 
 > [!IMPORTANT]
-> Call `Configure` and `Start` outside `DllMain`, before the application starts networking.
-
-Link `weave_proxy.lib`, include `weave.h` and place `weave_proxy.dll` beside your application. Configure and start weave before the application starts networking:
-
-```cpp
-#include <weave.h>
-
-weave::Options options{};
-options.size = sizeof(options);
-options.api_version = WEAVE_API_VERSION;
-options.host = "127.0.0.1";
-options.port = 1080;
-options.connect_timeout_ms = 5000;
-options.reconnect_interval_ms = 3000;
-options.log_level = WEAVE_LOG_INFO;
-
-if (weave::Configure(options) != WEAVE_OK)
-    return;
-if (weave::Start() != WEAVE_OK)
-    return;
-
-// start application networking
-```
-
-The host manages Winsock initialization and its own sockets. Before stopping weave, close managed sockets and finish pending I/O. See [Getting Started](docs/getting-started.md) for a complete example.
+> Call lifecycle functions outside `DllMain` and other loader-lock contexts. The host manages Winsock and its own sockets. Close managed sockets and finish pending I/O before calling `Stop`.
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md) — build, link and run weave.
-- [API Reference](docs/api.md) — options, results, functions and types.
-- [Lifecycle](docs/lifecycle.md) — startup, shutdown and ownership.
-- [Networking](docs/networking.md) — routing, supported APIs and limitations.
-- [Logging](docs/logging.md) — callbacks, levels and record format.
-- [Builds and Releases](docs/builds-and-releases.md) — versioning and release artifacts.
+- [Getting started](docs/getting-started.md) · Build, link and run Weave.
+- [API reference](docs/api.md) · Options, return values and exported functions.
+- [Lifecycle](docs/lifecycle.md) · Startup, shutdown and ownership.
+- [Networking](docs/networking.md) · Routing, supported APIs and limitations.
+- [Logging](docs/logging.md) · Callbacks, record fields and troubleshooting.
+- [Builds and releases](docs/builds-and-releases.md) · Versioning and SDK contents.
 
 ## License
 
-GPL-3.0; see [LICENSE](LICENSE). Weave uses [MinHook](https://github.com/TsudaKageyu/minhook), distributed under its own license in `licenses/MinHook.txt` in the SDK archive.
+Weave is licensed under [GPL-3.0](LICENSE). It uses [MinHook](https://github.com/TsudaKageyu/minhook), whose license is included as `licenses/MinHook.txt` in the SDK.
