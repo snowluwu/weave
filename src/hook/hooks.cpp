@@ -116,7 +116,7 @@ namespace weave {
                 return false;
             }
 
-            LOG_INFO("hooks installed");
+            LOG_DEBUG("hooks installed");
             installation.committed = true;
 
             return true;
