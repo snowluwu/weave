@@ -54,6 +54,9 @@
     <ClCompile Include="src\hook\udp.cpp">
       <Filter>src\hook</Filter>
     </ClCompile>
+    <ClCompile Include="src\hook\udp_association.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
     <ClCompile Include="src\net\socks5.cpp">
       <Filter>src\net</Filter>
     </ClCompile>
@@ -97,6 +100,9 @@
       <Filter>src\hook</Filter>
     </ClInclude>
     <ClInclude Include="src\hook\udp.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\udp_association.hpp">
       <Filter>src\hook</Filter>
     </ClInclude>
     <ClInclude Include="src\net\socks5.hpp">

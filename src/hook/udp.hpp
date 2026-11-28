@@ -17,13 +17,9 @@ namespace weave {
         }
     };
 
-    void QueueUdpAssociation(SOCKET socket);
     int ConnectUdpSocket(SOCKET socket, const sockaddr* address, int length, decltype(&connect) directConnect);
     bool GetUdpPeer(SOCKET socket, sockaddr_in& peer);
     bool IsTrackedUdpSocket(SOCKET socket);
     BOOL WINAPI Mine_CancelIoEx(HANDLE file, LPOVERLAPPED overlapped);
-
-    // caller must hold the state lock
-    void LogUdpSummary(SOCKET s, UdpAssociation& association, const char* event);
 
 }
