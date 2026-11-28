@@ -1349,49 +1349,57 @@ namespace weave {
         }
         std::lock_guard<std::mutex> lock(g_sendQueueMutex);
         const UdpFlow key{operation->socket, operation->observation.flowId};
-        auto& queue = g_sendQueues[key];
-        constexpr size_t maxBytes = 1024 * 1024;
-        constexpr size_t maxPackets = 256;
-        if (queue.bytes + operation->buffer.size() > maxBytes || queue.packets.size() >= maxPackets) {
-            const uint64_t now = GetTickCount64();
-            if (!queue.lastFullLogAt || now - queue.lastFullLogAt >= 10000) {
-                LOG_WARN("event=udp.send.queue_full flow=%llu packets=%zu max_packets=%zu bytes=%zu max_bytes=%zu",
-                         key.flowId, queue.packets.size(), maxPackets, queue.bytes, maxBytes);
-                queue.lastFullLogAt = now;
-            }
-            WSASetLastError(WSAENOBUFS);
-            return false;
-        }
-        if (!queue.running) {
-            auto context = std::make_unique<UdpFlow>(key);
-            if (!SubmitWork(SendQueueWorker, context.get(), nullptr)) {
-                g_sendQueues.erase(key);
+        try {
+            auto& queue = g_sendQueues[key];
+            constexpr size_t maxBytes = 1024 * 1024;
+            constexpr size_t maxPackets = 256;
+            if (queue.bytes + operation->buffer.size() > maxBytes || queue.packets.size() >= maxPackets) {
+                const uint64_t now = GetTickCount64();
+                if (!queue.lastFullLogAt || now - queue.lastFullLogAt >= 10000) {
+                    LOG_WARN("event=udp.send.queue_full flow=%llu packets=%zu max_packets=%zu bytes=%zu max_bytes=%zu",
+                             key.flowId, queue.packets.size(), maxPackets, queue.bytes, maxBytes);
+                    queue.lastFullLogAt = now;
+                }
                 WSASetLastError(WSAENOBUFS);
                 return false;
             }
-            context.release();
-            queue.running = true;
-        }
-        queue.packets.push_back(operation);
-        std::lock_guard<std::mutex> nativeLock(operation->nativeMutex);
-        try {
-            if (!RegisterUdpIo(operation)) {
+            if (!queue.running) {
+                auto context = std::make_unique<UdpFlow>(key);
+                if (!SubmitWork(SendQueueWorker, context.get(), nullptr)) {
+                    g_sendQueues.erase(key);
+                    WSASetLastError(WSAENOBUFS);
+                    return false;
+                }
+                context.release();
+                queue.running = true;
+            }
+            queue.packets.push_back(operation);
+            std::lock_guard<std::mutex> nativeLock(operation->nativeMutex);
+            try {
+                if (!RegisterUdpIo(operation)) {
+                    queue.packets.pop_back();
+                    return false;
+                }
+            } catch (...) {
                 queue.packets.pop_back();
+                TakeUdpIo(operation->overlapped, operation.get());
+                WSASetLastError(WSAENOBUFS);
                 return false;
             }
-        } catch (...) {
-            queue.packets.pop_back();
-            TakeUdpIo(operation->overlapped, operation.get());
+            operation->overlapped->Internal = 0x103;
+            operation->overlapped->InternalHigh = 0;
+            ULONG_PTR event = reinterpret_cast<ULONG_PTR>(operation->overlapped->hEvent) & ~ULONG_PTR(1);
+            if (event && !operation->completionRoutine)
+                ResetEvent(reinterpret_cast<HANDLE>(event));
+            queue.bytes += operation->applicationBufferSize + operation->proxyHeaderSize;
+            return true;
+        } catch (const std::bad_alloc&) {
+            auto it = g_sendQueues.find(key);
+            if (it != g_sendQueues.end() && !it->second.running)
+                g_sendQueues.erase(it);
             WSASetLastError(WSAENOBUFS);
             return false;
         }
-        operation->overlapped->Internal = 0x103;
-        operation->overlapped->InternalHigh = 0;
-        ULONG_PTR event = reinterpret_cast<ULONG_PTR>(operation->overlapped->hEvent) & ~ULONG_PTR(1);
-        if (event && !operation->completionRoutine)
-            ResetEvent(reinterpret_cast<HANDLE>(event));
-        queue.bytes += operation->applicationBufferSize + operation->proxyHeaderSize;
-        return true;
     }
 
     static bool IsNonBlockingSocket(SOCKET socket) {
