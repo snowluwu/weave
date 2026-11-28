@@ -19,6 +19,8 @@ namespace weave {
     extern Config g_cfg;
     extern sockaddr_in g_proxyAddr;
     void ResetProxyAddress();
-    bool GetProxyAddress(sockaddr_in& address);
+    bool GetProxyAddress(sockaddr_in& address, uint64_t deadline);
+    bool IsProxyAddress(const sockaddr_in& address);
+    bool ResolveIpv4(const char* name, in_addr& address, uint64_t deadline);
     bool IsResolvingProxy();
 }

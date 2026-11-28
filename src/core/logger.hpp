@@ -18,14 +18,14 @@ namespace weave {
     namespace Logger {
 
         bool Init();
-        // drains the queue; call only outside dllmain
+        // Drains the queue. Call outside DllMain.
         void Shutdown();
         bool IsWriterThread();
         void Host(Severity level, const char* message);
         void SetLevel(Severity level);
         bool Enabled(Severity level);
 
-        // preserve the intercepted api error
+        // Preserve the intercepted API error.
         struct ErrorScope {
             DWORD error = GetLastError();
 

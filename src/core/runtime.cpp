@@ -6,7 +6,7 @@
 #include "src/core/logger.hpp"
 #include "src/hook/hooks.hpp"
 #include "src/hook/udp.hpp"
-#include "src/core/utils.hpp"
+#include "src/hook/udp_association.hpp"
 
 namespace weave {
     static std::mutex g_lifecycle, g_gate;
@@ -64,54 +64,8 @@ namespace weave {
     }
 
     static void ReconnectWorker() {
-        while (WaitForSingleObject(g_stopEvent, g_cfg.reconnectInterval) == WAIT_TIMEOUT) {
-            std::vector<UdpFlow> sockets;
-            {
-                std::shared_lock<std::shared_mutex> lock(g_stateMutex);
-                for (const auto& entry : g_udpMap)
-                    sockets.push_back({entry.first, entry.second.flowId});
-            }
-            for (const auto& flow : sockets) {
-                SOCKET closedControl = INVALID_SOCKET;
-                UdpAssociation summary;
-                bool writeSummary = false;
-                bool pending = false;
-                int error = 0;
-                const char* reason = "connected";
-                {
-                    std::lock_guard<std::shared_mutex> lock(g_stateMutex);
-                    auto it = g_udpMap.find(flow.socket);
-                    if (it == g_udpMap.end() || it->second.flowId != flow.flowId)
-                        continue;
-                    auto& association = it->second;
-                    if (association.status == UdpAssociation::Status::Associated &&
-                        IsSocketDisconnected(association.ctrlSocket, &error, &reason)) {
-                        closedControl = association.ctrlSocket;
-                        association.ctrlSocket = INVALID_SOCKET;
-                        association.status = UdpAssociation::Status::PendingAssociate;
-                    }
-                    pending = association.status == UdpAssociation::Status::PendingAssociate;
-                    const uint64_t now = GetTickCount64();
-                    if (Logger::Enabled(Severity::Debug) && association.status != UdpAssociation::Status::Idle &&
-                        now - association.lastSummaryAt >= 10000) {
-                        summary = association;
-                        association.reportedTx = association.txPackets;
-                        association.reportedRx = association.rxPackets;
-                        association.lastSummaryAt = now;
-                        writeSummary = true;
-                    }
-                }
-                if (closedControl != INVALID_SOCKET) {
-                    Hooks::Real_closesocket(closedControl);
-                    LOG_WARN("event=udp.associate.pending flow=%llu socket=%llu trigger=worker reason=%s error=%d",
-                             flow.flowId, (ULONG_PTR)flow.socket, reason, error);
-                }
-                if (writeSummary)
-                    LogUdpSummary(flow.socket, summary, "udp.summary");
-                if (pending)
-                    QueueUdpAssociation(flow.socket);
-            }
-        }
+        while (WaitForSingleObject(g_stopEvent, g_cfg.reconnectInterval) == WAIT_TIMEOUT)
+            MaintainUdpAssociations();
         LOG_TRACE("reconnect worker exiting");
     }
 

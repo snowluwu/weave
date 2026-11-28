@@ -17,9 +17,10 @@ namespace weave {
     static HANDLE g_event = nullptr, g_thread = nullptr;
     static std::atomic<DWORD> g_writerId{0};
     static bool g_accepting = false;
-    static uint64_t g_dropped = 0;
+    static uint64_t g_dropped = 0, g_droppedImportant = 0;
     static std::atomic<Severity> g_level{Severity::Info};
     static constexpr size_t QueueCapacity = 1024;
+    static constexpr size_t ImportantReserve = 64;
 
     const char* LevelToString(Severity level) {
         static const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
@@ -44,23 +45,25 @@ namespace weave {
             for (;;) {
                 std::deque<Record> batch;
                 bool stopping;
-                uint64_t dropped;
+                uint64_t dropped, droppedImportant;
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);
                     batch.swap(g_queue);
                     stopping = !g_accepting;
                     dropped = g_dropped;
-                    g_dropped = 0;
+                    droppedImportant = g_droppedImportant;
+                    g_dropped = g_droppedImportant = 0;
                 }
                 for (const auto& record : batch)
                     Deliver(record);
-                if (dropped) {
+                if (dropped || droppedImportant) {
                     Record report;
                     GetSystemTimeAsFileTime(&report.time);
                     report.thread = GetCurrentThreadId();
                     report.level = Severity::Warn;
                     report.source = "weave";
-                    report.message = "event=logger.dropped count=" + std::to_string(dropped);
+                    report.message = "event=logger.dropped normal=" + std::to_string(dropped) +
+                                     " warn_error=" + std::to_string(droppedImportant);
                     Deliver(report);
                 }
                 if (stopping)
@@ -130,8 +133,13 @@ namespace weave {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (!g_accepting)
                 return;
-            if (g_queue.size() >= QueueCapacity) {
-                ++g_dropped;
+            const bool important = level >= Severity::Warn;
+            const auto limit = important ? QueueCapacity : QueueCapacity - ImportantReserve;
+            if (g_queue.size() >= limit) {
+                if (important)
+                    ++g_droppedImportant;
+                else
+                    ++g_dropped;
                 return;
             }
             Record record;

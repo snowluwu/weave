@@ -60,6 +60,7 @@
     <ClCompile Include="src\hook\hooks.cpp" />
     <ClCompile Include="src\hook\tcp.cpp" />
     <ClCompile Include="src\hook\udp.cpp" />
+    <ClCompile Include="src\hook\udp_association.cpp" />
     <ClCompile Include="src\net\socks5.cpp" />
     <ClCompile Include="external\minhook\src\buffer.c" />
     <ClCompile Include="external\minhook\src\hook.c" />
@@ -77,6 +78,7 @@
     <ClInclude Include="src\hook\hooks.hpp" />
     <ClInclude Include="src\hook\tcp.hpp" />
     <ClInclude Include="src\hook\udp.hpp" />
+    <ClInclude Include="src\hook\udp_association.hpp" />
     <ClInclude Include="src\net\socks5.hpp" />
     <ResourceCompile Include="src\version.rc" />
   </ItemGroup>

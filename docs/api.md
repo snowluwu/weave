@@ -13,7 +13,7 @@ Initialize `WeaveOptions` (C) or `weave::Options` (C++) to zero and set these fi
 | `host` | Nonempty, null-terminated proxy hostname or IPv4 address. |
 | `port` | Proxy TCP port, 1–65535. |
 | `username`, `password` | Both null/empty for no credentials, or both nonempty and at most 255 bytes each. |
-| `connect_timeout_ms` | SOCKS connection timeout in milliseconds, 100 through `INT_MAX`. |
+| `connect_timeout_ms` | Time budget in milliseconds for establishing a proxy connection, including proxy hostname resolution and SOCKS5 negotiation, 100 through `INT_MAX`. |
 | `reconnect_interval_ms` | UDP association retry interval in milliseconds, 100 through `INT_MAX`. |
 | `log_level` | One of `WEAVE_LOG_TRACE` through `WEAVE_LOG_OFF`. |
 | `log_callback` | Optional `WeaveLogCallback`; null disables delivery. |
