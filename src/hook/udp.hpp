@@ -6,7 +6,6 @@ namespace weave {
 
     bool IsUdpWritePending(SOCKET socket);
 
-    // the flow id distinguishes a socket from a later reuse of the same handle
     struct UdpFlow {
         SOCKET socket;
         uint64_t flowId;

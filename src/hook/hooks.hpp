@@ -18,7 +18,7 @@ namespace weave {
         sockaddr_in peer = {};
         bool connected = false;
 
-        // socket handles can be reused; keep a separate flow id
+        // The flow ID distinguishes socket lifetimes when Winsock reuses a handle.
         uint64_t flowId = 0;
         uint64_t createdAt = 0, attemptStartedAt = 0, lastSummaryAt = 0;
         uint64_t attempts = 0, generation = 0;

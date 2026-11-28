@@ -27,7 +27,7 @@ namespace weave {
     static std::atomic<uint64_t> g_nextUdpFlow{1};
 
     static ULONG_PTR CompletionStatus(int error) {
-        // facility_ntwin32 preserves the original error code
+        // Encode the Winsock error as a failure NTSTATUS with FACILITY_NTWIN32.
         return error ? 0xC0070000UL | static_cast<ULONG>(error) : 0;
     }
 
@@ -818,8 +818,8 @@ namespace weave {
             return false;
         };
 
-        // ignore relay icmp errors to preserve pending receives
-        // detect disconnects through the control socket
+        // Ignore relay ICMP errors so pending receives stay active.
+        // Detect relay disconnects through the SOCKS5 control socket.
         if (!it->second.suppressUdpConnReset) {
             BOOL reportReset = FALSE;
             DWORD returned = 0;
@@ -1976,7 +1976,7 @@ namespace weave {
             result = Hooks::Real_ioctlsocket(s, cmd, argp);
         resultError.error = GetLastError();
         const char* mode = "unknown";
-        // read the argument after winsock accepts it
+        // Read the argument only after Winsock accepts it.
         if (result == 0) {
             const bool nonblocking = *argp != 0;
             mode = nonblocking ? "yes" : "no";
