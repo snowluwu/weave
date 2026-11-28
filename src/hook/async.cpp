@@ -13,10 +13,14 @@ namespace weave {
         SOCKET socket = INVALID_SOCKET;
         SOCKET transport = INVALID_SOCKET;
         sockaddr_in destination = {};
+        uint64_t deadline = 0;
+        uint64_t id = 0;
+        bool started = false;
         bool pending = true;
         bool cancelled = false;
         bool restoreBlocking = false;
         int error = 0;
+        bool errorReported = false;
         long events = 0;
         WSAEVENT event = nullptr;
         HWND window = nullptr;
@@ -63,7 +67,6 @@ namespace weave {
         return result;
     }
 
-    static decltype(&select) Real_select = select;
     static decltype(&WSAPoll) Real_WSAPoll = WSAPoll;
     static decltype(&getsockopt) Real_getsockopt = getsockopt;
     static decltype(&getpeername) Real_getpeername = getpeername;
@@ -87,6 +90,21 @@ namespace weave {
         }
     }
 
+    void NotifyUdpWriteReady(SOCKET socket) {
+        std::lock_guard<std::mutex> lock(g_asyncMutex);
+        auto it = g_connections.find(socket);
+        if (it == g_connections.end() || !(it->second->events & FD_WRITE))
+            return;
+
+        auto& registration = *it->second;
+        if (registration.window) {
+            PostMessageW(registration.window, registration.message, socket, WSAMAKESELECTREPLY(FD_WRITE, 0));
+        } else if (registration.event) {
+            registration.completedEvents |= FD_WRITE;
+            WSASetEvent(registration.event);
+        }
+    }
+
     static void CALLBACK ConnectWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
         CallbackMayRunLong(instance);
 
@@ -95,14 +113,16 @@ namespace weave {
             static_cast<std::shared_ptr<AsyncConnection>*>(context));
 
         auto connection = *owner;
-        const uint64_t started = GetTickCount64();
+        const uint64_t started = connection->deadline - g_cfg.connectTimeout;
 
         int error = 0;
+        ProxyFailure failure;
         try {
-            if (ConnectViaProxy(connection->transport, connection->destination, MakeDeadline(g_cfg.connectTimeout)))
+            if (ConnectViaProxy(connection->transport, connection->destination, connection->deadline, failure))
                 error = WSAGetLastError();
         } catch (...) {
             error = WSAENOBUFS;
+            failure.stage = "worker";
         }
 
         std::lock_guard<std::mutex> lock(g_asyncMutex);
@@ -113,29 +133,36 @@ namespace weave {
         connection->error = error;
         if (connection->restoreBlocking) {
             u_long blocking = 0;
-            if (Hooks::Real_ioctlsocket(connection->socket, FIONBIO, &blocking) && !error)
+            if (Hooks::Real_ioctlsocket(connection->socket, FIONBIO, &blocking) && !error) {
                 connection->error = WSAGetLastError();
+                failure.stage = "restore_socket_mode";
+            }
         }
+        // The duplicate is only needed while the worker can outlive the caller's handle.
+        if (Hooks::Real_closesocket(connection->transport) == 0)
+            connection->transport = INVALID_SOCKET;
         connection->pending = false;
         g_connectionChanged.notify_all();
 
         // the application's notifications must not expose the socks handshake
-        if (connection->window)
+        if (!connection->error && connection->window)
             Real_asyncSelect(connection->socket, connection->window, connection->message,
                              connection->events & ~FD_CONNECT);
-        else if (connection->event)
+        else if (!connection->error && connection->event)
             Real_eventSelect(connection->socket, connection->event, connection->events & ~FD_CONNECT);
 
         NotifyConnection(*connection);
         WEAVE_LOG(connection->error ? Severity::Warn : Severity::Debug,
-                   "event=tcp.connect.completed socket=%llu error=%d elapsed_ms=%llu", (ULONG_PTR)connection->socket,
-                   connection->error, GetTickCount64() - started);
+                   "event=tcp.connect.completed connection=%llu socket=%llu stage=%s wsa_error=%d "
+                   "socks_rep=0x%02X elapsed_ms=%llu",
+                   connection->id, (ULONG_PTR)connection->socket, connection->error ? failure.stage : "ready",
+                   connection->error, failure.reply, GetTickCount64() - started);
     }
 
-    int BeginTcpConnect(SOCKET socket, const sockaddr_in& destination) {
+    int BeginTcpConnect(SOCKET socket, const sockaddr_in& destination, uint64_t deadline, uint64_t connectionId) {
         std::lock_guard<std::mutex> lock(g_asyncMutex);
         auto& connection = g_connections[socket];
-        if (connection && connection->transport != INVALID_SOCKET) {
+        if (connection && connection->started) {
             int error = WSAEISCONN;
             if (connection->pending)
                 error = WSAEALREADY;
@@ -149,6 +176,8 @@ namespace weave {
             connection = std::make_shared<AsyncConnection>();
         connection->socket = socket;
         connection->destination = destination;
+        connection->deadline = deadline;
+        connection->id = connectionId;
 
         WSAPROTOCOL_INFOW protocol = {};
         if (WSADuplicateSocketW(socket, GetCurrentProcessId(), &protocol))
@@ -160,21 +189,33 @@ namespace weave {
         if (connection->transport == INVALID_SOCKET)
             return SOCKET_ERROR;
 
+        int result = 0;
         if (connection->window)
-            Real_asyncSelect(socket, connection->window, 0, 0);
+            result = Real_asyncSelect(socket, connection->window, 0, 0);
         else if (connection->event)
-            Real_eventSelect(socket, nullptr, 0);
+            result = Real_eventSelect(socket, nullptr, 0);
+        if (result != 0) {
+            Logger::ErrorScope preserveError;
+            Hooks::Real_closesocket(connection->transport);
+            connection->transport = INVALID_SOCKET;
+            return SOCKET_ERROR;
+        }
 
         auto context = std::make_unique<std::shared_ptr<AsyncConnection>>(connection);
 
         if (!SubmitWork(ConnectWorker, context.get(), nullptr)) {
-            connection->pending = false;
-            connection->error = WSAENOBUFS;
+            Hooks::Real_closesocket(connection->transport);
+            connection->transport = INVALID_SOCKET;
+            if (connection->window)
+                Real_asyncSelect(socket, connection->window, connection->message, connection->events);
+            else if (connection->event)
+                Real_eventSelect(socket, connection->event, connection->events);
             WSASetLastError(WSAENOBUFS);
             return SOCKET_ERROR;
         }
 
         context.release();
+        connection->started = true;
         WSASetLastError(WSAEWOULDBLOCK);
 
         return SOCKET_ERROR;
@@ -199,7 +240,7 @@ namespace weave {
         std::lock_guard<std::mutex> lock(g_asyncMutex);
 
         auto it = g_connections.find(socket);
-        if (it == g_connections.end() || it->second->transport == INVALID_SOCKET || !it->second->pending)
+        if (it == g_connections.end() || !it->second->started || !it->second->pending)
             return false;
         auto& connection = *it->second;
 
@@ -218,7 +259,7 @@ namespace weave {
         std::unique_lock<std::mutex> lock(g_asyncMutex);
 
         auto it = g_connections.find(socket);
-        if (it == g_connections.end() || it->second->transport == INVALID_SOCKET)
+        if (it == g_connections.end() || !it->second->started)
             return 0;
 
         auto connection = it->second;
@@ -310,8 +351,30 @@ namespace weave {
             return Real_getpeername(s, address, length);
 
         sockaddr_in peer;
-        if (!GetUdpPeer(s, peer))
-            return Real_getpeername(s, address, length);
+        if (!GetUdpPeer(s, peer)) {
+            bool found = false;
+            {
+                std::lock_guard<std::mutex> lock(g_asyncMutex);
+                auto it = g_connections.find(s);
+                if (it != g_connections.end() && it->second->started) {
+                    if (it->second->pending || it->second->error) {
+                        WSASetLastError(WSAENOTCONN);
+                        return SOCKET_ERROR;
+                    }
+                    peer = it->second->destination;
+                    found = true;
+                }
+            }
+            if (!found) {
+                std::shared_lock<std::shared_mutex> lock(g_stateMutex);
+                auto it = g_tcpConnections.find(s);
+                if (it == g_tcpConnections.end() || !it->second.connected) {
+                    lock.unlock();
+                    return Real_getpeername(s, address, length);
+                }
+                peer = it->second.peer;
+            }
+        }
 
         if (!address || !length || *length < static_cast<int>(sizeof(peer))) {
             WSASetLastError(WSAEFAULT);
@@ -330,9 +393,13 @@ namespace weave {
             return Real_getsockopt(s, level, option, value, size);
 
         if (level == SOL_SOCKET && option == SO_ERROR && value && size && *size >= sizeof(int)) {
-            int error = SocketError(s);
-            if (error) {
-                *reinterpret_cast<int*>(value) = error == WSAEWOULDBLOCK ? 0 : error;
+            std::lock_guard<std::mutex> lock(g_asyncMutex);
+            auto it = g_connections.find(s);
+            if (it != g_connections.end() && it->second->started && (it->second->pending || it->second->error)) {
+                auto& connection = *it->second;
+                const int error = connection.errorReported ? 0 : connection.error;
+                memcpy(value, &error, sizeof(error));
+                connection.errorReported = connection.error != 0;
                 *size = sizeof(int);
                 return 0;
             }
@@ -342,12 +409,14 @@ namespace weave {
 
     static int WSAAPI Async_eventSelect(SOCKET s, WSAEVENT event, long events) {
         CallScope call;
+        if (!call)
+            return Real_eventSelect(s, event, events);
         std::lock_guard<std::mutex> lock(g_asyncMutex);
 
         auto it = g_connections.find(s);
-        const bool pending =
-            it != g_connections.end() && it->second->transport != INVALID_SOCKET && it->second->pending;
-        int result = Real_eventSelect(s, pending ? nullptr : event, pending ? 0 : events);
+        const bool suppress = it != g_connections.end() && it->second->started &&
+                              (it->second->pending || it->second->error);
+        int result = Real_eventSelect(s, suppress ? nullptr : event, suppress ? 0 : events);
         if (result != 0)
             return result;
 
@@ -360,8 +429,9 @@ namespace weave {
         connection->event = event;
         connection->window = nullptr;
         connection->events = events;
+        connection->completedEvents = 0;
         connection->restoreBlocking = false;
-        if (connection->transport != INVALID_SOCKET && !connection->pending)
+        if (connection->started && !connection->pending)
             NotifyConnection(*connection);
 
         return 0;
@@ -369,12 +439,14 @@ namespace weave {
 
     static int WSAAPI Async_asyncSelect(SOCKET s, HWND window, UINT message, long events) {
         CallScope call;
+        if (!call)
+            return Real_asyncSelect(s, window, message, events);
         std::lock_guard<std::mutex> lock(g_asyncMutex);
 
         auto it = g_connections.find(s);
-        const bool pending =
-            it != g_connections.end() && it->second->transport != INVALID_SOCKET && it->second->pending;
-        int result = Real_asyncSelect(s, window, message, pending ? 0 : events);
+        const bool suppress = it != g_connections.end() && it->second->started &&
+                              (it->second->pending || it->second->error);
+        int result = Real_asyncSelect(s, window, message, suppress ? 0 : events);
         if (result != 0)
             return result;
 
@@ -388,8 +460,9 @@ namespace weave {
         connection->message = message;
         connection->event = nullptr;
         connection->events = events;
+        connection->completedEvents = 0;
         connection->restoreBlocking = false;
-        if (connection->transport != INVALID_SOCKET && !connection->pending)
+        if (connection->started && !connection->pending)
             NotifyConnection(*connection);
 
         return 0;
@@ -400,18 +473,23 @@ namespace weave {
         if (!call)
             return Real_WSAEnumNetworkEvents(s, event, events);
 
+        const bool udpWritePending = IsUdpWritePending(s);
         std::lock_guard<std::mutex> lock(g_asyncMutex);
 
         int result = Real_WSAEnumNetworkEvents(s, event, events);
         auto it = g_connections.find(s);
-        if (!result && events && it != g_connections.end() && it->second->transport != INVALID_SOCKET) {
+        if (!result && events && it != g_connections.end()) {
             auto& connection = *it->second;
-            if (connection.pending) {
+            if (connection.started && connection.pending) {
                 *events = {};
             } else {
+                if (udpWritePending)
+                    events->lNetworkEvents &= ~FD_WRITE;
                 events->lNetworkEvents |= connection.completedEvents;
                 if (connection.completedEvents & FD_CONNECT)
                     events->iErrorCode[FD_CONNECT_BIT] = connection.error;
+                if (connection.completedEvents & FD_WRITE)
+                    events->iErrorCode[FD_WRITE_BIT] = 0;
                 connection.completedEvents = 0;
             }
         }
@@ -422,11 +500,11 @@ namespace weave {
     static int WSAAPI Async_select(int ignored, fd_set* read, fd_set* write, fd_set* except, const timeval* timeout) {
         CallScope call;
         if (!call)
-            return Real_select(ignored, read, write, except, timeout);
+            return Hooks::Real_select(ignored, read, write, except, timeout);
 
         // let Winsock handle invalid timeouts before converting them to unsigned milliseconds
         if (timeout && (timeout->tv_sec < 0 || timeout->tv_usec < 0))
-            return Real_select(ignored, read, write, except, timeout);
+            return Hooks::Real_select(ignored, read, write, except, timeout);
 
         const fd_set inputs[] = {read ? *read : fd_set{}, write ? *write : fd_set{}, except ? *except : fd_set{}};
         uint64_t deadline = UINT64_MAX;
@@ -444,6 +522,8 @@ namespace weave {
                 for (u_int i = 0; i < inputs[index].fd_count; ++i) {
                     SOCKET s = inputs[index].fd_array[i];
                     int error = SocketError(s);
+                    if (!error && index == 1 && IsUdpWritePending(s))
+                        error = WSAEWOULDBLOCK;
                     if (!error)
                         continue;
                     tracked = true;
@@ -456,7 +536,7 @@ namespace weave {
             if (!tracked) {
                 // preserve the original microsecond timeout when no proxy connection is pending
                 if (!waitedForConnection)
-                    return Real_select(ignored, read, write, except, timeout);
+                    return Hooks::Real_select(ignored, read, write, except, timeout);
 
                 const uint64_t now = GetTickCount64();
                 const uint64_t remaining = now < deadline ? deadline - now : 0;
@@ -471,7 +551,7 @@ namespace weave {
                     *write = inputs[1];
                 if (except)
                     *except = inputs[2];
-                return Real_select(ignored, read, write, except, timeout ? &rest : nullptr);
+                return Hooks::Real_select(ignored, read, write, except, timeout ? &rest : nullptr);
             }
 
             waitedForConnection = true;
@@ -479,7 +559,7 @@ namespace weave {
             int result = 0;
 
             if (sets[0].fd_count || sets[1].fd_count || sets[2].fd_count) {
-                result = Real_select(ignored, &sets[0], &sets[1], &sets[2], &slice);
+                result = Hooks::Real_select(ignored, &sets[0], &sets[1], &sets[2], &slice);
                 if (result == SOCKET_ERROR)
                     return result;
             }
@@ -521,8 +601,13 @@ namespace weave {
                 if (SocketError(ready[i].fd)) {
                     tracked = true;
                     ready[i].fd = INVALID_SOCKET;
-                } else
+                } else {
                     ++valid;
+                    if ((ready[i].events & POLLOUT) && IsUdpWritePending(ready[i].fd)) {
+                        ready[i].events &= ~POLLOUT;
+                        tracked = true;
+                    }
+                }
             }
             if (!tracked)
                 return Real_WSAPoll(descriptors, count, timeout < 0 ? -1 : RemainingTimeout(deadline));
@@ -563,7 +648,7 @@ namespace weave {
             void** original;
         };
 
-        const Hook hooks[] = {{"select", (void*)Async_select, (void**)&Real_select},
+        const Hook hooks[] = {{"select", (void*)Async_select, (void**)&Hooks::Real_select},
                               {"WSAPoll", (void*)Async_poll, (void**)&Real_WSAPoll},
                               {"getsockopt", (void*)Async_getsockopt, (void**)&Real_getsockopt},
                               {"getpeername", (void*)Async_getpeername, (void**)&Real_getpeername},
@@ -592,7 +677,7 @@ namespace weave {
     bool HasAsyncConnections() {
         std::lock_guard<std::mutex> lock(g_asyncMutex);
         for (const auto& entry : g_connections)
-            if (entry.second->transport != INVALID_SOCKET)
+            if (entry.second->started)
                 return true;
         return false;
     }

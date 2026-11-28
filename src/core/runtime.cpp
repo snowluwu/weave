@@ -98,6 +98,7 @@ namespace weave {
                         association.reportedTx = association.txPackets;
                         association.reportedRx = association.rxPackets;
                         association.lastSummaryAt = now;
+                        association.maxSendQueueWaitMs = 0;
                         writeSummary = true;
                     }
                 }

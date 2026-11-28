@@ -57,7 +57,7 @@ namespace weave {
         FD_SET(s, &readable);
 
         timeval timeout = {};
-        int result = select(0, &readable, nullptr, nullptr, &timeout);
+        int result = Hooks::Real_select(0, &readable, nullptr, nullptr, &timeout);
         if (result == 0)
             return false;
         if (result == SOCKET_ERROR) {
@@ -102,7 +102,7 @@ namespace weave {
         tv.tv_sec = timeoutMs / 1000;
         tv.tv_usec = (timeoutMs % 1000) * 1000;
 
-        int r = select(0, write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
+        int r = Hooks::Real_select(0, write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
         if (r == 0) {
             WSASetLastError(WSAETIMEDOUT);
             return false;
@@ -135,7 +135,7 @@ namespace weave {
         tv.tv_sec = timeoutMs / 1000;
         tv.tv_usec = (timeoutMs % 1000) * 1000;
 
-        int result = select(0, nullptr, &writable, &exceptional, &tv);
+        int result = Hooks::Real_select(0, nullptr, &writable, &exceptional, &tv);
         if (result == 0) {
             WSASetLastError(WSAETIMEDOUT);
             return false;
@@ -160,6 +160,10 @@ namespace weave {
         const char* bytes = static_cast<const char*>(data);
         int sent = 0;
         while (sent < len) {
+            if (!RemainingTimeout(deadline)) {
+                WSASetLastError(WSAETIMEDOUT);
+                return false;
+            }
             int written = Hooks::Real_send(s, bytes + sent, len - sent, 0);
             if (written > 0) {
                 sent += written;
@@ -181,6 +185,10 @@ namespace weave {
         char* bytes = static_cast<char*>(buf);
         int received = 0;
         while (received < len) {
+            if (!RemainingTimeout(deadline)) {
+                WSASetLastError(WSAETIMEDOUT);
+                return false;
+            }
             int count = Hooks::Real_recv(s, bytes + received, len - received, 0);
             if (count > 0) {
                 received += count;

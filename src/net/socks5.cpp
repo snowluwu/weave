@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "src/net/socks5.hpp"
 #include "src/core/logger.hpp"
+#include "src/core/config.hpp"
 #include "src/core/utils.hpp"
 
 namespace weave {
@@ -35,42 +36,31 @@ namespace weave {
             }
         }
 
-        static bool ResolveReplyDomain(const uint8_t* name, size_t length, in_addr& out) {
-            if (!name || length == 0)
-                return false;
-
-            std::string host(reinterpret_cast<const char*>(name), length);
-            addrinfo hints = {};
-            hints.ai_family = AF_INET;
-            hints.ai_socktype = SOCK_DGRAM;
-
-            addrinfo* result = nullptr;
-            int error = getaddrinfo(host.c_str(), nullptr, &hints, &result);
-            if (error != 0 || !result) {
-                WSASetLastError(WSAHOST_NOT_FOUND);
+        static bool ResolveReplyDomain(const uint8_t* name, size_t length, in_addr& out, uint64_t deadline) {
+            if (length == 0) {
+                WSASetLastError(WSAEPROTONOSUPPORT);
                 return false;
             }
 
-            out = reinterpret_cast<sockaddr_in*>(result->ai_addr)->sin_addr;
-            freeaddrinfo(result);
-            return true;
+            const std::string host(reinterpret_cast<const char*>(name), length);
+            return ResolveIpv4(host.c_str(), out, deadline);
         }
 
-        static bool ReadReply(SOCKET s, Reply& out, uint64_t deadline) {
+        static bool ReadReply(SOCKET s, Reply& out, uint64_t deadline, bool relayRequired) {
             uint8_t header[4];
             if (!RecvAll(s, header, 4, deadline)) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: failed to read reply header wsa_error=%d",
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: failed to read reply header wsa_error=%d",
                           (ULONG_PTR)s, WSAGetLastError());
                 return false;
             }
             if (header[0] != 0x05) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: invalid version 0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: invalid version 0x%02X", (ULONG_PTR)s,
                           header[0]);
                 WSASetLastError(WSAEPROTONOSUPPORT);
                 return false;
             }
             if (header[2] != 0x00) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: invalid reserved byte 0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: invalid reserved byte 0x%02X", (ULONG_PTR)s,
                           header[2]);
                 WSASetLastError(WSAEPROTONOSUPPORT);
                 return false;
@@ -88,7 +78,7 @@ namespace weave {
             case 0x03: {
                 uint8_t domainLen;
                 if (!RecvAll(s, &domainLen, 1, deadline)) {
-                    LOG_ERROR(
+                    LOG_DEBUG(
                         "event=socks5.error socket=%llu socks5 handshake: failed to read domain length wsa_error=%d",
                         (ULONG_PTR)s, WSAGetLastError());
                     return false;
@@ -100,45 +90,49 @@ namespace weave {
                 addrLen = 16 + 2;
                 break;
             default:
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: unsupported ATYP 0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: unsupported ATYP 0x%02X", (ULONG_PTR)s,
                           out.addressType);
                 WSASetLastError(WSAEAFNOSUPPORT);
                 return false;
             }
 
-            std::vector<uint8_t> addrBuf(addrLen);
-            if (!RecvAll(s, addrBuf.data(), static_cast<int>(addrLen), deadline)) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: failed to read reply address wsa_error=%d",
+            uint8_t addrBuf[255 + 2];
+            if (!RecvAll(s, addrBuf, static_cast<int>(addrLen), deadline)) {
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: failed to read reply address wsa_error=%d",
                           (ULONG_PTR)s, WSAGetLastError());
                 return false;
             }
+
+            // Only UDP ASSOCIATE uses BND.ADDR for subsequent traffic.
+            if (!relayRequired || out.status != 0)
+                return true;
 
             out.boundAddr = {};
             out.boundAddr.sin_family = AF_INET;
 
             if (out.addressType == 0x01) {
-                memcpy(&out.boundAddr.sin_addr.s_addr, addrBuf.data(), 4);
-                memcpy(&out.boundAddr.sin_port, addrBuf.data() + 4, 2);
+                memcpy(&out.boundAddr.sin_addr.s_addr, addrBuf, 4);
+                memcpy(&out.boundAddr.sin_port, addrBuf + 4, 2);
             } else if (out.addressType == 0x03) {
                 size_t domainLen = addrLen - 2;
-                if (!ResolveReplyDomain(addrBuf.data(), domainLen, out.boundAddr.sin_addr)) {
-                    LOG_ERROR(
+                if (!ResolveReplyDomain(addrBuf, domainLen, out.boundAddr.sin_addr, deadline)) {
+                    LOG_DEBUG(
                         "event=socks5.error socket=%llu socks5 handshake: failed to resolve reply domain wsa_error=%d",
                         (ULONG_PTR)s, WSAGetLastError());
                     return false;
                 }
-                memcpy(&out.boundAddr.sin_port, addrBuf.data() + domainLen, 2);
+                memcpy(&out.boundAddr.sin_port, addrBuf + domainLen, 2);
             } else {
                 static const uint8_t ipv4MappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
-                if (memcmp(addrBuf.data(), ipv4MappedPrefix, sizeof(ipv4MappedPrefix)) != 0) {
+                if (memcmp(addrBuf, ipv4MappedPrefix, sizeof(ipv4MappedPrefix)) != 0) {
                     WSASetLastError(WSAEAFNOSUPPORT);
-                    LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: IPv6 relay is not supported by an IPv4 "
+                    LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: IPv6 relay is not supported by an IPv4 "
                               "socket",
                               (ULONG_PTR)s);
                     return false;
                 }
-                memcpy(&out.boundAddr.sin_addr.s_addr, addrBuf.data() + 12, 4);
-                memcpy(&out.boundAddr.sin_port, addrBuf.data() + 16, 2);
+                memcpy(&out.boundAddr.sin_addr.s_addr, addrBuf + 12, 4);
+                memcpy(&out.boundAddr.sin_port, addrBuf + 16, 2);
             }
 
             return true;
@@ -156,21 +150,21 @@ namespace weave {
             int reqLen = hasAuth ? 4 : 3;
 
             if (!SendAll(s, req, reqLen, deadline)) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: failed to send greeting wsa_error=%d",
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: failed to send greeting wsa_error=%d",
                           (ULONG_PTR)s, WSAGetLastError());
                 return false;
             }
 
             uint8_t resp[2];
             if (!RecvAll(s, resp, 2, deadline)) {
-                LOG_ERROR(
+                LOG_DEBUG(
                     "event=socks5.error socket=%llu socks5 handshake: failed to recv greeting response wsa_error=%d",
                     (ULONG_PTR)s, WSAGetLastError());
                 return false;
             }
 
             if (resp[0] != 0x05) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: invalid version 0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: invalid version 0x%02X", (ULONG_PTR)s,
                           resp[0]);
                 WSASetLastError(WSAEPROTONOSUPPORT);
                 return false;
@@ -179,7 +173,7 @@ namespace weave {
             LOG_DEBUG("event=socks5.greeting.selected socket=%llu method=0x%02X", (ULONG_PTR)s, resp[1]);
             if (resp[1] == 0x02) {
                 if (!hasAuth) {
-                    LOG_ERROR(
+                    LOG_DEBUG(
                         "event=socks5.error socket=%llu socks5 handshake: server demands auth but none configured",
                         (ULONG_PTR)s);
                     WSASetLastError(WSAEACCES);
@@ -188,7 +182,7 @@ namespace weave {
                 size_t ulen = strlen(user);
                 size_t plen = strlen(pass);
                 if (ulen > 255 || plen > 255) {
-                    LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: credentials too long", (ULONG_PTR)s);
+                    LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: credentials too long", (ULONG_PTR)s);
                     WSASetLastError(WSAEINVAL);
                     return false;
                 }
@@ -204,23 +198,23 @@ namespace weave {
                 pos += plen;
 
                 if (!SendAll(s, auth, static_cast<int>(pos), deadline)) {
-                    LOG_ERROR("event=socks5.error socket=%llu socks5 auth: failed to send credentials wsa_error=%d",
+                    LOG_DEBUG("event=socks5.error socket=%llu socks5 auth: failed to send credentials wsa_error=%d",
                               (ULONG_PTR)s, WSAGetLastError());
                     return false;
                 }
                 uint8_t aresp[2];
                 if (!RecvAll(s, aresp, 2, deadline)) {
-                    LOG_ERROR("event=socks5.error socket=%llu socks5 auth: failed to recv auth response wsa_error=%d",
+                    LOG_DEBUG("event=socks5.error socket=%llu socks5 auth: failed to recv auth response wsa_error=%d",
                               (ULONG_PTR)s, WSAGetLastError());
                     return false;
                 }
                 if (aresp[0] != 0x01 || aresp[1] != 0x00) {
-                    LOG_ERROR("event=socks5.error socket=%llu socks5 auth failed", (ULONG_PTR)s);
+                    LOG_DEBUG("event=socks5.error socket=%llu socks5 auth failed", (ULONG_PTR)s);
                     WSASetLastError(WSAEACCES);
                     return false;
                 }
             } else if (resp[1] != 0x00) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 handshake: unsupported method 0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 handshake: unsupported method 0x%02X", (ULONG_PTR)s,
                           resp[1]);
                 WSASetLastError(WSAEACCES);
                 return false;
@@ -230,7 +224,7 @@ namespace weave {
             return true;
         }
 
-        bool RequestConnect(SOCKET s, const sockaddr_in& target, uint64_t deadline) {
+        bool RequestConnect(SOCKET s, const sockaddr_in& target, uint64_t deadline, uint8_t& replyCode) {
             LOG_DEBUG("event=socks5.connect.request socket=%llu destination=%s remaining_ms=%d", (ULONG_PTR)s,
                       FormatAddress(target).c_str(), RemainingTimeout(deadline));
             uint8_t req[10] = {0x05, 0x01, 0x00, 0x01};
@@ -238,17 +232,18 @@ namespace weave {
             memcpy(req + 8, &target.sin_port, 2);
 
             if (!SendAll(s, req, 10, deadline)) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 connect: failed to send request wsa_error=%d",
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 connect: failed to send request wsa_error=%d",
                           (ULONG_PTR)s, WSAGetLastError());
                 return false;
             }
 
             Reply reply;
-            if (!ReadReply(s, reply, deadline)) {
+            if (!ReadReply(s, reply, deadline, false)) {
                 return false;
             }
+            replyCode = reply.status;
             if (reply.status != 0x00) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 connect rejected: rep=0x%02X", (ULONG_PTR)s,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 connect rejected: rep=0x%02X", (ULONG_PTR)s,
                           reply.status);
                 WSASetLastError(ReplyToSocketError(reply.status));
                 return false;
@@ -257,22 +252,23 @@ namespace weave {
             return true;
         }
 
-        bool RequestUdpAssociate(SOCKET ctrl, sockaddr_in& outRelay, uint64_t deadline) {
+        bool RequestUdpAssociate(SOCKET ctrl, sockaddr_in& outRelay, uint64_t deadline, uint8_t& replyCode) {
             LOG_DEBUG("event=socks5.udp_associate.request control=%llu remaining_ms=%d", (ULONG_PTR)ctrl,
                       RemainingTimeout(deadline));
             uint8_t req[10] = {0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0};
             if (!SendAll(ctrl, req, 10, deadline)) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 udp associate: failed to send request wsa_error=%d",
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 udp associate: failed to send request wsa_error=%d",
                           (ULONG_PTR)ctrl, WSAGetLastError());
                 return false;
             }
 
             Reply reply;
-            if (!ReadReply(ctrl, reply, deadline)) {
+            if (!ReadReply(ctrl, reply, deadline, true)) {
                 return false;
             }
+            replyCode = reply.status;
             if (reply.status != 0x00) {
-                LOG_ERROR("event=socks5.error socket=%llu socks5 udp associate rejected: rep=0x%02X", (ULONG_PTR)ctrl,
+                LOG_DEBUG("event=socks5.error socket=%llu socks5 udp associate rejected: rep=0x%02X", (ULONG_PTR)ctrl,
                           reply.status);
                 WSASetLastError(ReplyToSocketError(reply.status));
                 return false;
@@ -289,7 +285,7 @@ namespace weave {
                           FormatAddress(outRelay).c_str());
             }
             if (outRelay.sin_port == 0) {
-                LOG_ERROR("event=socks5.udp_associate.invalid_relay control=%llu reason=zero_port", (ULONG_PTR)ctrl);
+                LOG_DEBUG("event=socks5.udp_associate.invalid_relay control=%llu reason=zero_port", (ULONG_PTR)ctrl);
                 WSASetLastError(WSAEADDRNOTAVAIL);
                 return false;
             }
@@ -332,18 +328,9 @@ namespace weave {
                 memcpy(&outSrc.sin_port, p + 8, 2);
                 break;
 
-            case 0x03: {
-                if (len < 5)
-                    return false;
-                const uint8_t domainLength = p[4];
-                headerSize = 7 + domainLength;
-                if (len < headerSize)
-                    return false;
-                if (!ResolveReplyDomain(p + 5, domainLength, outSrc.sin_addr))
-                    return false;
-                memcpy(&outSrc.sin_port, p + 5 + domainLength, 2);
-                break;
-            }
+            case 0x03:
+                // This IPv4 socket API cannot return a domain as its datagram source.
+                return false;
 
             case 0x04: {
                 headerSize = 22;

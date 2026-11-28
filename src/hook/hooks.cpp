@@ -21,6 +21,8 @@ namespace weave {
         decltype(&recv) Real_recv = recv;
 
         decltype(&connect) Real_connect = connect;
+        decltype(&WSAConnect) Real_WSAConnect = WSAConnect;
+        decltype(&select) Real_select = select;
         decltype(&bind) Real_bind = bind;
         decltype(&closesocket) Real_closesocket = closesocket;
         decltype(&sendto) Real_sendto = sendto;
@@ -64,6 +66,8 @@ namespace weave {
             };
 
             if (!HookOne(L"ws2_32.dll", "connect", Mine_connect, (void**)&Real_connect))
+                return false;
+            if (!HookOne(L"ws2_32.dll", "WSAConnect", Mine_WSAConnect, (void**)&Real_WSAConnect))
                 return false;
             if (!HookOne(L"ws2_32.dll", "bind", Mine_bind, (void**)&Real_bind))
                 return false;

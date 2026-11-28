@@ -4,6 +4,8 @@
 
 namespace weave {
 
+    bool IsUdpWritePending(SOCKET socket);
+
     // the flow id distinguishes a socket from a later reuse of the same handle
     struct UdpFlow {
         SOCKET socket;
@@ -17,12 +19,10 @@ namespace weave {
     };
 
     void QueueUdpAssociation(SOCKET socket);
-    int ConnectUdpSocket(SOCKET socket, const sockaddr* address, int length);
+    int ConnectUdpSocket(SOCKET socket, const sockaddr* address, int length, decltype(&connect) directConnect);
     bool GetUdpPeer(SOCKET socket, sockaddr_in& peer);
     bool IsTrackedUdpSocket(SOCKET socket);
     BOOL WINAPI Mine_CancelIoEx(HANDLE file, LPOVERLAPPED overlapped);
-    void MarkUdpAssociationPending(SOCKET s, SOCKET expectedControlSocket = INVALID_SOCKET,
-                                   const char* reason = "unspecified", int error = 0);
 
     // caller must hold the state lock
     void LogUdpSummary(SOCKET s, UdpAssociation& association, const char* event);

@@ -15,7 +15,6 @@ namespace weave {
         Status status = Status::Idle;
         SOCKET ctrlSocket = INVALID_SOCKET;
         sockaddr_in relayAddr = {};
-        std::vector<sockaddr_in> relays;
         sockaddr_in peer = {};
         bool connected = false;
 
@@ -29,15 +28,17 @@ namespace weave {
         uint64_t lastTxAt = 0, lastRxAt = 0;
         uint64_t firstTxGeneration = 0, firstRxGeneration = 0;
         uint64_t ioErrors = 0, wouldBlock = 0, blockedSends = 0, pendingIo = 0;
-        uint64_t droppedPackets = 0, droppedBytes = 0;
         uint64_t lastIoErrorLogAt = 0;
+        uint64_t maxSendQueueWaitMs = 0;
 
         int lastIoError = 0, lastAssociationError = 0;
         const char* associationStage = "none";
+        uint8_t socksReply = 0;
         sockaddr_in destination = {};
 
         bool suppressUdpConnReset = false;
         bool associationQueued = false;
+        bool writePending = false;
     };
 
     extern std::shared_mutex g_stateMutex;
@@ -48,6 +49,8 @@ namespace weave {
     struct TcpConnection {
         uint64_t id = 0;
         uint64_t startedAt = 0;
+        sockaddr_in peer = {};
+        bool connected = false;
     };
 
     extern std::map<SOCKET, TcpConnection> g_tcpConnections;
@@ -59,6 +62,8 @@ namespace weave {
         extern decltype(&recv) Real_recv;
 
         extern decltype(&connect) Real_connect;
+        extern decltype(&WSAConnect) Real_WSAConnect;
+        extern decltype(&select) Real_select;
         extern decltype(&bind) Real_bind;
         extern decltype(&closesocket) Real_closesocket;
         extern decltype(&sendto) Real_sendto;
@@ -81,6 +86,8 @@ namespace weave {
 
     extern "C" {
     int WSAAPI Mine_connect(SOCKET s, const sockaddr* name, int namelen);
+    int WSAAPI Mine_WSAConnect(SOCKET s, const sockaddr* name, int namelen, LPWSABUF callerData,
+                               LPWSABUF calleeData, LPQOS socketQos, LPQOS groupQos);
     int WSAAPI Mine_bind(SOCKET s, const sockaddr* addr, int namelen);
     int WSAAPI Mine_closesocket(SOCKET s);
     int WSAAPI Mine_sendto(SOCKET s, const char* buf, int len, int flags, const sockaddr* to, int tolen);
