@@ -92,26 +92,26 @@ namespace weave {
     int WSAAPI Mine_closesocket(SOCKET s);
     int WSAAPI Mine_sendto(SOCKET s, const char* buf, int len, int flags, const sockaddr* to, int tolen);
     int WSAAPI Mine_recvfrom(SOCKET s, char* buf, int len, int flags, sockaddr* from, int* fromlen);
-    int WSAAPI Mine_WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesSent,
+    int WSAAPI Mine_WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD bytesSentOut,
                               DWORD dwFlags, const sockaddr* lpTo, int iTolen, LPWSAOVERLAPPED lpOverlapped,
-                              LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
-    int WSAAPI Mine_WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD lpNumberOfBytesRecvd,
+                              LPWSAOVERLAPPED_COMPLETION_ROUTINE completionRoutine);
+    int WSAAPI Mine_WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD bytesReceivedOut,
                                 LPDWORD lpFlags, sockaddr* lpFrom, LPINT lpFromlen, LPWSAOVERLAPPED lpOverlapped,
-                                LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine);
+                                LPWSAOVERLAPPED_COMPLETION_ROUTINE completionRoutine);
     BOOL WSAAPI Mine_WSAGetOverlappedResult(SOCKET s, LPWSAOVERLAPPED lpOverlapped, LPDWORD lpcbTransfer, BOOL fWait,
                                             LPDWORD lpdwFlags);
     int WSAAPI Mine_WSAEventSelect(SOCKET s, WSAEVENT hEventObject, long lNetworkEvents);
     int WSAAPI Mine_WSAAsyncSelect(SOCKET s, HWND hWnd, unsigned int wMsg, long lEvent);
     int WSAAPI Mine_ioctlsocket(SOCKET s, long cmd, u_long* argp);
-    BOOL WINAPI Mine_GetQueuedCompletionStatus(HANDLE CompletionPort, LPDWORD lpNumberOfBytesTransferred,
+    BOOL WINAPI Mine_GetQueuedCompletionStatus(HANDLE CompletionPort, LPDWORD bytesTransferred,
                                                PULONG_PTR lpCompletionKey, LPOVERLAPPED* lpOverlapped,
                                                DWORD dwMilliseconds);
-    BOOL WINAPI Mine_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries,
-                                                 ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds,
+    BOOL WINAPI Mine_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY entries,
+                                                 ULONG ulCount, PULONG entriesRemoved, DWORD dwMilliseconds,
                                                  BOOL fAlertable);
-    BOOL WINAPI Mine_GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytesTransferred,
+    BOOL WINAPI Mine_GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD bytesTransferred,
                                          BOOL bWait);
-    BOOL WINAPI Mine_GetOverlappedResultEx(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytesTransferred,
+    BOOL WINAPI Mine_GetOverlappedResultEx(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD bytesTransferred,
                                            DWORD dwMilliseconds, BOOL bAlertable);
     }
 
