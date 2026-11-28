@@ -37,3 +37,5 @@ A dedicated writer thread invokes the callback outside networking locks. The rec
 Levels in order are `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, then `OFF`. Configure a threshold in `log_level` or change it with `SetLogLevel`; the next start resets it to the configured value. Use `WriteLog` to submit host messages at a chosen level. Calls from the callback itself are suppressed to avoid recursion.
 
 The pending queue holds up to 1024 records. Once full, new records of any level are dropped; the writer reports the number dropped in a later warning record. A slow callback can delay delivery and shutdown. Logging is best-effort: allocation and writer failures are reported through Windows debugger output where possible.
+
+UDP debug summaries include `send_queue_max_wait_ms`, the maximum delay before the worker picked up a send that reached the relay setup path during the interval. Compare it with association timing and `udp.send.queue_full` when investigating local send delays.
