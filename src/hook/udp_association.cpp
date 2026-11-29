@@ -46,7 +46,7 @@ namespace weave {
         Logger::ErrorScope preserveError;
         const uint64_t elapsed = GetTickCount64() - a.attemptStartedAt;
         if (ok) {
-            LOG_INFO("event=udp.associate.ready flow=%llu generation=%llu attempt=%llu elapsed_ms=%llu",
+            LOG_DEBUG("event=udp.associate.ready flow=%llu generation=%llu attempt=%llu elapsed_ms=%llu",
                      a.flowId, a.generation, a.attempts, elapsed);
             LOG_DEBUG("event=udp.associate.relay flow=%llu socket=%llu control=%llu relay=%s",
                       a.flowId, (ULONG_PTR)s, (ULONG_PTR)a.ctrlSocket, FormatAddress(a.relayAddr).c_str());
@@ -335,7 +335,8 @@ namespace weave {
             if (current != g_udpMap.end() && current->second.flowId == flowId) {
                 auto& a = current->second;
                 ++a.blockedSends;
-                LOG_TRACE("event=udp.send.blocked flow=%llu socket=%llu state=%s api=%s application_error=%d "
+                if (a.blockedSends == 1)
+                    LOG_TRACE("event=udp.send.blocked flow=%llu socket=%llu state=%s api=%s application_error=%d "
                           "blocked_sends=%llu",
                           a.flowId, (ULONG_PTR)s, UdpStatusName(a.status), api, error, a.blockedSends);
             }

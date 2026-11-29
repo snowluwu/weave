@@ -36,7 +36,6 @@ namespace weave {
         uint64_t flowId = 0, generation = 0, startedAt = 0;
         uint64_t sendQueueWaitMs = 0;
         const char* api = "unknown";
-        const char* completionApi = "inline";
         const char* stage = "transport";
         bool pending = false;
         bool proxied = false;
@@ -111,15 +110,6 @@ namespace weave {
                     source ? FormatAddress(*source).c_str() : "none");
             }
         }
-        const char* route = "direct";
-        if (observation.proxied)
-            route = "proxy";
-        else if (error)
-            route = "unknown";
-        LOG_TRACE("event=udp.io.complete flow=%llu socket=%llu generation=%llu direction=%s api=%s completion_api=%s "
-                  "route=%s bytes=%lu error=%d elapsed_ms=%llu",
-                  a.flowId, (ULONG_PTR)s, observation.generation, direction, observation.api, observation.completionApi,
-                  route, bytes, error, now - observation.startedAt);
     }
 
     struct UdpIoOperation {
@@ -323,14 +313,12 @@ namespace weave {
         return !IsSameAddr(source, peer);
     }
 
-    static UdpCompletion CompleteUdpIo(UdpIoOperation& operation, int operationError, DWORD transferred,
-                                       const char* completionApi = "inline") {
+    static UdpCompletion CompleteUdpIo(UdpIoOperation& operation, int operationError, DWORD transferred) {
         std::lock_guard<std::mutex> completionLock(operation.completionMutex);
         if (operation.processed)
             return {operation.completedBytes, operation.completionError};
 
         operation.processed = true;
-        operation.observation.completionApi = completionApi;
         operation.completionError = operationError;
 
         struct CompletionObservation {
@@ -383,14 +371,18 @@ namespace weave {
                 operation.observation.proxied = true;
                 if (!Socks5::DecodeUdpPacket(operation.buffer.data(), static_cast<int>(transferred), source, payload,
                                              payloadLength)) {
-                    LOG_DEBUG("event=udp.unwrap.failed flow=%llu socket=%llu generation=%llu relay=%s wire_bytes=%lu",
-                              operation.observation.flowId, (ULONG_PTR)operation.socket,
-                              operation.observation.generation, FormatAddress(source).c_str(), transferred);
-                    LOG_DEBUG("event=udp.unwrap.header flow=%llu reserved_hi=%u reserved_lo=%u fragment=%u atyp=%u "
-                              "header_present=%s",
-                              operation.observation.flowId, transferred > 0 ? operation.buffer[0] : 0,
-                              transferred > 1 ? operation.buffer[1] : 0, transferred > 2 ? operation.buffer[2] : 0,
-                              transferred > 3 ? operation.buffer[3] : 0, transferred >= 4 ? "yes" : "no");
+                    if (Logger::Enabled(Severity::Debug)) {
+                        std::lock_guard<std::shared_mutex> lock(g_stateMutex);
+                        auto it = g_udpMap.find(operation.socket);
+                        if (it != g_udpMap.end() && it->second.flowId == operation.observation.flowId &&
+                            !it->second.loggedInvalidHeader) {
+                            it->second.loggedInvalidHeader = true;
+                            LOG_DEBUG("event=udp.unwrap.failed flow=%llu wire_bytes=%lu header=%02x %02x %02x %02x",
+                                      operation.observation.flowId, transferred,
+                                      transferred > 0 ? operation.buffer[0] : 0, transferred > 1 ? operation.buffer[1] : 0,
+                                      transferred > 2 ? operation.buffer[2] : 0, transferred > 3 ? operation.buffer[3] : 0);
+                        }
+                    }
                     operation.completionError = WSAECONNRESET;
                     operation.observation.stage = "unwrap";
                     return {0, operation.completionError};
@@ -453,10 +445,6 @@ namespace weave {
                 operation->observation.pending = true;
             }
         }
-        LOG_TRACE("event=udp.io.register flow=%llu socket=%llu generation=%llu api=%s overlapped=%p notification=%s",
-                  operation->observation.flowId, (ULONG_PTR)operation->socket, operation->observation.generation,
-                  operation->observation.api, operation->overlapped,
-                  operation->completionRoutine ? "callback" : "event_or_iocp");
         return true;
     }
 
@@ -493,7 +481,7 @@ namespace weave {
         if (operation->notified.exchange(true))
             return;
         const ULONG_PTR event = operation->applicationEvent;
-        UdpCompletion completion = CompleteUdpIo(*operation, error, bytes, "async");
+        UdpCompletion completion = CompleteUdpIo(*operation, error, bytes);
         {
             std::lock_guard<std::mutex> lock(operation->nativeMutex);
             std::vector<uint8_t>().swap(operation->buffer);
@@ -1478,7 +1466,7 @@ namespace weave {
             // cancelling notifications leaves the socket nonblocking
             g_nonBlockingSockets.insert(s);
         }
-        LOG_DEBUG("event=socket.notification socket=%llu api=WSAEventSelect event=%p mask=0x%lX result=%d wsa_error=%d",
+        LOG_TRACE("event=socket.notification socket=%llu api=WSAEventSelect event=%p mask=0x%lX result=%d wsa_error=%d",
                   (ULONG_PTR)s, hEventObject, lNetworkEvents, result,
                   result == SOCKET_ERROR ? static_cast<int>(resultError.error) : 0);
         return result;
@@ -1493,7 +1481,7 @@ namespace weave {
             std::lock_guard<std::shared_mutex> lock(g_stateMutex);
             g_nonBlockingSockets.insert(s);
         }
-        LOG_DEBUG("event=socket.notification socket=%llu api=WSAAsyncSelect window=%p message=%u mask=0x%lX result=%d "
+        LOG_TRACE("event=socket.notification socket=%llu api=WSAAsyncSelect window=%p message=%u mask=0x%lX result=%d "
                   "wsa_error=%d",
                   (ULONG_PTR)s, hWnd, wMsg, lEvent, result,
                   result == SOCKET_ERROR ? static_cast<int>(resultError.error) : 0);
@@ -1522,7 +1510,7 @@ namespace weave {
                 g_nonBlockingSockets.erase(s);
             }
         }
-        LOG_DEBUG("event=socket.mode socket=%llu api=ioctlsocket requested_nonblocking=%s result=%d wsa_error=%d",
+        LOG_TRACE("event=socket.mode socket=%llu api=ioctlsocket requested_nonblocking=%s result=%d wsa_error=%d",
                   (ULONG_PTR)s, mode, result, result == SOCKET_ERROR ? static_cast<int>(resultError.error) : 0);
         return result;
     }
