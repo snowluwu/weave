@@ -28,6 +28,7 @@ namespace weave {
         uint64_t lastTxAt = 0, lastRxAt = 0;
         uint64_t firstTxGeneration = 0, firstRxGeneration = 0;
         uint64_t ioErrors = 0, wouldBlock = 0, blockedSends = 0, pendingIo = 0;
+        bool loggedInvalidHeader = false;
         uint64_t lastIoErrorLogAt = 0;
         uint64_t maxSendQueueWaitMs = 0;
 

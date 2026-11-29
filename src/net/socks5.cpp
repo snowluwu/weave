@@ -68,7 +68,7 @@ namespace weave {
 
             out.status = header[1];
             out.addressType = header[3];
-            LOG_DEBUG("event=socks5.reply socket=%llu reply=0x%02X atyp=0x%02X", (ULONG_PTR)s, out.status, out.addressType);
+            LOG_TRACE("event=socks5.reply socket=%llu reply=0x%02X atyp=0x%02X", (ULONG_PTR)s, out.status, out.addressType);
 
             size_t addrLen = 0;
             switch (out.addressType) {
@@ -140,7 +140,7 @@ namespace weave {
 
         bool Handshake(SOCKET s, const char* user, const char* pass, uint64_t deadline) {
             bool hasAuth = user && user[0] && pass && pass[0];
-            LOG_DEBUG("event=socks5.greeting.start socket=%llu auth_configured=%s remaining_ms=%d", (ULONG_PTR)s,
+            LOG_TRACE("event=socks5.greeting.start socket=%llu auth_configured=%s remaining_ms=%d", (ULONG_PTR)s,
                       hasAuth ? "yes" : "no", RemainingTimeout(deadline));
 
             // version, method count, no authentication, username/password
@@ -170,7 +170,7 @@ namespace weave {
                 return false;
             }
 
-            LOG_DEBUG("event=socks5.greeting.selected socket=%llu method=0x%02X", (ULONG_PTR)s, resp[1]);
+            LOG_TRACE("event=socks5.greeting.selected socket=%llu method=0x%02X", (ULONG_PTR)s, resp[1]);
             if (resp[1] == 0x02) {
                 if (!hasAuth) {
                     LOG_DEBUG(
@@ -220,12 +220,12 @@ namespace weave {
                 return false;
             }
 
-            LOG_DEBUG("event=socks5.greeting.ready socket=%llu method=0x%02X", (ULONG_PTR)s, resp[1]);
+            LOG_TRACE("event=socks5.greeting.ready socket=%llu method=0x%02X", (ULONG_PTR)s, resp[1]);
             return true;
         }
 
         bool RequestConnect(SOCKET s, const sockaddr_in& target, uint64_t deadline, uint8_t& replyCode) {
-            LOG_DEBUG("event=socks5.connect.request socket=%llu destination=%s remaining_ms=%d", (ULONG_PTR)s,
+            LOG_TRACE("event=socks5.connect.request socket=%llu destination=%s remaining_ms=%d", (ULONG_PTR)s,
                       FormatAddress(target).c_str(), RemainingTimeout(deadline));
             uint8_t req[10] = {0x05, 0x01, 0x00, 0x01};
             memcpy(req + 4, &target.sin_addr.s_addr, 4);

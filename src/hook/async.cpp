@@ -506,7 +506,27 @@ namespace weave {
         if (timeout && (timeout->tv_sec < 0 || timeout->tv_usec < 0))
             return Hooks::Real_select(ignored, read, write, except, timeout);
 
-        const fd_set inputs[] = {read ? *read : fd_set{}, write ? *write : fd_set{}, except ? *except : fd_set{}};
+        fd_set* inputs[] = {read, write, except};
+        fd_set local[3]{};
+        fd_set* sets[] = {&local[0], &local[1], &local[2]};
+        std::unique_ptr<SOCKET[]> storage[3];
+        // Winsock's counted array has the capacity chosen by the caller.
+        constexpr size_t header = offsetof(fd_set, fd_array);
+        auto sockets = [](fd_set* set) {
+            return reinterpret_cast<SOCKET*>(reinterpret_cast<char*>(set) + offsetof(fd_set, fd_array));
+        };
+        for (int i = 0; i < 3; ++i) {
+            if (!inputs[i] || inputs[i]->fd_count <= FD_SETSIZE)
+                continue;
+            const size_t count = inputs[i]->fd_count;
+            if (count <= (SIZE_MAX - header) / sizeof(SOCKET))
+                storage[i].reset(new (std::nothrow) SOCKET[count + header / sizeof(SOCKET)]);
+            if (!storage[i]) {
+                WSASetLastError(WSAENOBUFS);
+                return SOCKET_ERROR;
+            }
+            sets[i] = reinterpret_cast<fd_set*>(storage[i].get());
+        }
         uint64_t deadline = UINT64_MAX;
         if (timeout) {
             const uint64_t milliseconds =
@@ -515,19 +535,23 @@ namespace weave {
         }
         bool waitedForConnection = false;
         for (;;) {
-            fd_set sets[] = {inputs[0], inputs[1], inputs[2]};
+
             bool tracked = false;
             std::vector<SOCKET> failed;
             for (int index = 0; index < 3; ++index) {
-                for (u_int i = 0; i < inputs[index].fd_count; ++i) {
-                    SOCKET s = inputs[index].fd_array[i];
+                sets[index]->fd_count = 0;
+                if (!inputs[index])
+                    continue;
+                for (u_int i = 0; i < inputs[index]->fd_count; ++i) {
+                    SOCKET s = sockets(inputs[index])[i];
                     int error = SocketError(s);
                     if (!error && index == 1 && IsUdpWritePending(s))
                         error = WSAEWOULDBLOCK;
-                    if (!error)
+                    if (!error) {
+                        sockets(sets[index])[sets[index]->fd_count++] = s;
                         continue;
+                    }
                     tracked = true;
-                    FD_CLR(s, &sets[index]);
                     if (index == 2 && error != WSAEWOULDBLOCK)
                         failed.push_back(s);
                 }
@@ -545,12 +569,6 @@ namespace weave {
                     rest.tv_sec = static_cast<long>(remaining / 1000);
                     rest.tv_usec = static_cast<long>((remaining % 1000) * 1000);
                 }
-                if (read)
-                    *read = inputs[0];
-                if (write)
-                    *write = inputs[1];
-                if (except)
-                    *except = inputs[2];
                 return Hooks::Real_select(ignored, read, write, except, timeout ? &rest : nullptr);
             }
 
@@ -558,23 +576,20 @@ namespace weave {
             timeval slice = {};
             int result = 0;
 
-            if (sets[0].fd_count || sets[1].fd_count || sets[2].fd_count) {
-                result = Hooks::Real_select(ignored, &sets[0], &sets[1], &sets[2], &slice);
+            if (sets[0]->fd_count || sets[1]->fd_count || sets[2]->fd_count) {
+                result = Hooks::Real_select(ignored, sets[0], sets[1], sets[2], &slice);
                 if (result == SOCKET_ERROR)
                     return result;
             }
 
             for (SOCKET s : failed)
-                FD_SET(s, &sets[2]);
+                sockets(sets[2])[sets[2]->fd_count++] = s;
 
-            result = sets[0].fd_count + sets[1].fd_count + sets[2].fd_count;
+            result = sets[0]->fd_count + sets[1]->fd_count + sets[2]->fd_count;
             if (result || GetTickCount64() >= deadline) {
-                if (read)
-                    *read = sets[0];
-                if (write)
-                    *write = sets[1];
-                if (except)
-                    *except = sets[2];
+                for (int i = 0; i < 3; ++i)
+                    if (inputs[i])
+                        memcpy(inputs[i], sets[i], header + sizeof(SOCKET) * sets[i]->fd_count);
                 return result;
             }
 
