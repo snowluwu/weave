@@ -1,8 +1,12 @@
 # Weave
 
-Weave is a Windows x64 library that adds SOCKS5 proxying to an application by intercepting Winsock calls inside its process. It exposes a C API and C++ wrappers. [Droute](https://github.com/snowluwu/droute) uses it to proxy Discord traffic.
+Weave adds SOCKS5 proxy support to Windows x64 applications. It intercepts Winsock calls in the host process and provides a C API with C++ wrappers. 
 
-Weave supports SOCKS5 CONNECT and UDP ASSOCIATE for supported IPv4 traffic, including selected asynchronous Winsock and IOCP paths. UDP requires a SOCKS5 server with a reachable UDP relay. IPv6 and traffic outside the supported paths can go directly. See [Networking](docs/networking.md) for routing rules and API coverage.
+[Droute](https://github.com/snowluwu/droute) uses Weave :3
+
+## Proxy support
+
+Weave supports SOCKS5 `CONNECT` and `UDP ASSOCIATE` for supported IPv4 traffic, including selected asynchronous Winsock and IOCP paths. UDP requires a SOCKS5 server with a reachable UDP relay. IPv6 and traffic outside the supported paths can go directly. See [Networking](docs/networking.md) for routing rules and API coverage.
 
 ## Quick start
 
@@ -15,12 +19,14 @@ Weave supports SOCKS5 CONNECT and UDP ASSOCIATE for supported IPv4 traffic, incl
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) · Build, link and run Weave.
-- [API reference](docs/api.md) · Options, return values and exported functions.
-- [Lifecycle](docs/lifecycle.md) · Startup, shutdown and ownership.
-- [Networking](docs/networking.md) · Routing, supported APIs and limitations.
-- [Logging](docs/logging.md) · Callbacks, record fields and troubleshooting.
-- [Builds and releases](docs/builds-and-releases.md) · Versioning and SDK contents.
+| Guide | Covers |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Build, link and run Weave |
+| [API reference](docs/api.md) | Options, return values and exported functions |
+| [Lifecycle](docs/lifecycle.md) | Startup, shutdown and ownership |
+| [Networking](docs/networking.md) | Routing, supported APIs and limitations |
+| [Logging](docs/logging.md) | Callbacks, record fields and troubleshooting |
+| [Builds and releases](docs/builds-and-releases.md) | Versioning and SDK contents |
 
 ## License
 
