@@ -48,6 +48,9 @@
     <ClCompile Include="src\hook\hooks.cpp">
       <Filter>src\hook</Filter>
     </ClCompile>
+    <ClCompile Include="src\hook\message.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
     <ClCompile Include="src\hook\tcp.cpp">
       <Filter>src\hook</Filter>
     </ClCompile>
@@ -94,6 +97,9 @@
       <Filter>src\hook</Filter>
     </ClInclude>
     <ClInclude Include="src\hook\hooks.hpp">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\message.hpp">
       <Filter>src\hook</Filter>
     </ClInclude>
     <ClInclude Include="src\hook\tcp.hpp">

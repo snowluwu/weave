@@ -71,6 +71,8 @@ namespace weave {
         extern decltype(&recvfrom) Real_recvfrom;
         extern decltype(&WSASendTo) Real_WSASendTo;
         extern decltype(&WSARecvFrom) Real_WSARecvFrom;
+        extern decltype(&WSASendMsg) Real_WSASendMsg;
+        extern decltype(&WSAIoctl) Real_WSAIoctl;
         extern decltype(&WSAGetOverlappedResult) Real_WSAGetOverlappedResult;
         extern decltype(&WSAEventSelect) Real_WSAEventSelect;
         extern decltype(&WSAAsyncSelect) Real_WSAAsyncSelect;
