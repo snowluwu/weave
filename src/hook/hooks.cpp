@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "src/hook/hooks.hpp"
 #include "src/hook/async.hpp"
+#include "src/hook/message.hpp"
 #include "src/core/logger.hpp"
 #include "src/hook/tcp.hpp"
 #include "src/hook/udp.hpp"
@@ -29,6 +30,8 @@ namespace weave {
         decltype(&recvfrom) Real_recvfrom = recvfrom;
         decltype(&WSASendTo) Real_WSASendTo = WSASendTo;
         decltype(&WSARecvFrom) Real_WSARecvFrom = WSARecvFrom;
+        decltype(&WSASendMsg) Real_WSASendMsg = WSASendMsg;
+        decltype(&WSAIoctl) Real_WSAIoctl = WSAIoctl;
         decltype(&WSAGetOverlappedResult) Real_WSAGetOverlappedResult = WSAGetOverlappedResult;
         decltype(&WSAEventSelect) Real_WSAEventSelect = WSAEventSelect;
         decltype(&WSAAsyncSelect) Real_WSAAsyncSelect = WSAAsyncSelect;
@@ -80,6 +83,10 @@ namespace weave {
             if (!HookOne(L"ws2_32.dll", "WSASendTo", Mine_WSASendTo, (void**)&Real_WSASendTo))
                 return false;
             if (!HookOne(L"ws2_32.dll", "WSARecvFrom", Mine_WSARecvFrom, (void**)&Real_WSARecvFrom))
+                return false;
+            if (!HookOne(L"ws2_32.dll", "WSASendMsg", Mine_WSASendMsg, (void**)&Real_WSASendMsg))
+                return false;
+            if (!HookOne(L"ws2_32.dll", "WSAIoctl", Mine_WSAIoctl, (void**)&Real_WSAIoctl))
                 return false;
             if (!HookOne(L"ws2_32.dll", "WSAGetOverlappedResult", Mine_WSAGetOverlappedResult,
                          (void**)&Real_WSAGetOverlappedResult))

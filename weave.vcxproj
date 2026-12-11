@@ -58,6 +58,7 @@
     <ClCompile Include="src\core\utils.cpp" />
     <ClCompile Include="src\hook\async.cpp" />
     <ClCompile Include="src\hook\hooks.cpp" />
+    <ClCompile Include="src\hook\message.cpp" />
     <ClCompile Include="src\hook\tcp.cpp" />
     <ClCompile Include="src\hook\udp.cpp" />
     <ClCompile Include="src\hook\udp_association.cpp" />
@@ -76,6 +77,7 @@
     <ClInclude Include="src\core\utils.hpp" />
     <ClInclude Include="src\hook\async.hpp" />
     <ClInclude Include="src\hook\hooks.hpp" />
+    <ClInclude Include="src\hook\message.hpp" />
     <ClInclude Include="src\hook\tcp.hpp" />
     <ClInclude Include="src\hook\udp.hpp" />
     <ClInclude Include="src\hook\udp_association.hpp" />
