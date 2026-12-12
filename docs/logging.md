@@ -42,5 +42,6 @@ The queue holds up to 1,024 pending records. When it reaches 960, new `TRACE`, `
 
 - **TCP connection fails.** Enable `DEBUG` and follow the `connection` ID from `tcp.connect.start` to `tcp.connect.failed` or `tcp.connect.completed`. Check `stage` and `wsa_error`. A nonzero `socks_rep`, when present, is the proxy's SOCKS5 reply code.
 - **UDP stops flowing.** Follow the `flow` ID through `udp.associate.pending`, `udp.associate.failed` and `udp.associate.ready`. The `generation` in a ready record identifies the newly established relay association.
+- **UDP uses duplicated socket handles.** At `DEBUG` level, `udp.duplicate` reports the new handle's `flow` ID and its shared `socket_id`. Send and receive counters are per handle, so check the receive flow separately when the application sends and receives through different handles.
 - **UDP sends are delayed.** Check `send_queue_max_wait_ms` in `udp.summary` for the largest local queue wait among sends that reached relay setup during the interval. Compare it with association timings and `udp.send.queue_full`. The queue metric covers local waiting; it does not measure network latency.
 - **A destination bypasses the proxy.** Look for `tcp.route` with `route=direct` and check whether the application uses an intercepted API. See [Networking](networking.md#routing).

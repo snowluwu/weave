@@ -98,14 +98,33 @@ namespace weave {
         return Hooks::Real_bind(s, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0;
     }
 
-    void TrackUdpSocket(SOCKET s) {
+    static uint64_t FindSocketIdLocked(SOCKET s) {
+        static const auto compare = reinterpret_cast<decltype(&CompareObjectHandles)>(
+            GetProcAddress(GetModuleHandleW(L"KernelBase.dll"), "CompareObjectHandles"));
+        if (!compare)
+            return 0;
+        for (const auto& [other, association] : g_udpMap) {
+            if (compare(reinterpret_cast<HANDLE>(s), reinterpret_cast<HANDLE>(other)))
+                return association.socketId;
+        }
+        return 0;
+    }
+
+    bool TrackUdpSocket(SOCKET s, bool duplicatesOnly) {
         std::lock_guard<std::shared_mutex> lock(g_stateMutex);
         if (g_udpMap.find(s) != g_udpMap.end())
-            return;
+            return true;
 
         Logger::ErrorScope preserveError;
         UdpAssociation association;
+        association.socketId = FindSocketIdLocked(s);
+        if (duplicatesOnly && !association.socketId)
+            return false;
         association.flowId = g_nextUdpFlow.fetch_add(1, std::memory_order_relaxed);
+        if (!association.socketId)
+            association.socketId = association.flowId;
+        else
+            LOG_DEBUG("event=udp.duplicate flow=%llu socket_id=%llu", association.flowId, association.socketId);
         association.createdAt = association.lastSummaryAt = GetTickCount64();
         g_udpMap.emplace(s, association);
         sockaddr_in local = {};
@@ -114,6 +133,7 @@ namespace weave {
         LOG_DEBUG("event=udp.track flow=%llu socket=%llu local=%s mode=%s", association.flowId, (ULONG_PTR)s,
                  hasLocal ? FormatAddress(local).c_str() : "unknown",
                  g_nonBlockingSockets.count(s) ? "nonblocking" : "blocking");
+        return true;
     }
 
     void MarkUdpAssociationPending(SOCKET s, const UdpRelay& relay, const char* reason, int error) {

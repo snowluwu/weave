@@ -20,6 +20,8 @@ namespace weave {
 
         // The flow ID distinguishes socket lifetimes when Winsock reuses a handle.
         uint64_t flowId = 0;
+        // Duplicated handles share a socket but have independent I/O lifetimes.
+        uint64_t socketId = 0;
         uint64_t createdAt = 0, attemptStartedAt = 0, lastSummaryAt = 0;
         uint64_t attempts = 0, generation = 0;
         uint64_t retryAt = 0;
@@ -71,6 +73,8 @@ namespace weave {
         extern decltype(&recvfrom) Real_recvfrom;
         extern decltype(&WSASendTo) Real_WSASendTo;
         extern decltype(&WSARecvFrom) Real_WSARecvFrom;
+        extern decltype(&WSASendMsg) Real_WSASendMsg;
+        extern decltype(&WSAIoctl) Real_WSAIoctl;
         extern decltype(&WSAGetOverlappedResult) Real_WSAGetOverlappedResult;
         extern decltype(&WSAEventSelect) Real_WSAEventSelect;
         extern decltype(&WSAAsyncSelect) Real_WSAAsyncSelect;

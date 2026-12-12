@@ -29,9 +29,12 @@ SOCKS5 UDP fragmentation is unsupported. Packets with a nonzero fragmentation fi
 | Area | Intercepted functions |
 | --- | --- |
 | Socket setup and identity | `connect`, `WSAConnect` without connect data or QoS, `bind`, `closesocket`, `getsockopt`, `getpeername`, `ioctlsocket` |
-| Send and receive | `send`, `recv`, `sendto`, `recvfrom`, `WSASend`, `WSARecv`, `WSASendTo`, `WSARecvFrom` |
+| Send and receive | `send`, `recv`, `sendto`, `recvfrom`, `WSASend`, `WSARecv`, `WSASendTo`, `WSARecvFrom`, `WSASendMsg`, `WSARecvMsg` |
+| Extension function lookup | Synchronous `WSAIoctl(SIO_GET_EXTENSION_FUNCTION_POINTER)` for the two message APIs on datagram sockets |
 | Readiness and notifications | `select`, `WSAPoll`, `WSAEventSelect`, `WSAAsyncSelect`, `WSAEnumNetworkEvents` |
 | Completion and cancellation | `WSAGetOverlappedResult`, `CreateIoCompletionPort`, `GetQueuedCompletionStatus`, `GetQueuedCompletionStatusEx`, `GetOverlappedResult`, `GetOverlappedResultEx`, `CancelIoEx` |
+
+Weave intercepts the exported `WSASendMsg` and wraps the two message extension pointers returned by supported lookups made after hook installation. Retrieve the pointers after starting Weave. `WSARecvMsg` preserves ancillary data on direct UDP receives. Ancillary data from the SOCKS5 relay describes the outer datagram and is discarded. A proxied `WSASendMsg` with ancillary data fails with `WSAEOPNOTSUPP`.
 
 This list does not imply that every mode or combination of these APIs is supported. `ConnectEx`, Registered I/O (RIO), general IPv6 proxying and other networking stacks are outside the current scope. Check the application's actual networking path before relying on interception.
 

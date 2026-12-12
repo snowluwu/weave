@@ -131,6 +131,11 @@ namespace weave {
         int receivedFromLen = sizeof(receivedFrom);
 
         DWORD receiveFlags = 0;
+        LPWSAMSG appMessage = nullptr;
+        LPFN_WSARECVMSG receiveMessage = nullptr;
+        WSAMSG nativeMessage{};
+        WSABUF nativeBuffer{};
+        std::vector<char> control;
         DWORD receiveInputFlags = 0;
         WSAOVERLAPPED nativeOverlapped = {};
         HANDLE nativeEvent = nullptr;
@@ -268,8 +273,14 @@ namespace weave {
     }
 
     bool IsTrackedUdpSocket(SOCKET s) {
-        std::shared_lock<std::shared_mutex> lock(g_stateMutex);
-        return g_udpMap.find(s) != g_udpMap.end();
+        {
+            std::shared_lock<std::shared_mutex> lock(g_stateMutex);
+            if (g_udpMap.find(s) != g_udpMap.end())
+                return true;
+            if (g_udpMap.empty())
+                return false;
+        }
+        return TrackUdpSocket(s, true);
     }
 
     static bool TryGetUdpRelay(SOCKET s, sockaddr_in& relay) {
@@ -289,7 +300,16 @@ namespace weave {
         auto it = g_udpMap.find(operation.socket);
         if (it == g_udpMap.end() || it->second.flowId != operation.observation.flowId)
             return false;
-        return IsSameAddr(source, it->second.relayAddr);
+        if (IsSameAddr(source, it->second.relayAddr))
+            return true;
+
+        // A receive can be posted before another handle establishes the relay.
+        for (const auto& [socket, association] : g_udpMap) {
+            if (association.socketId == it->second.socketId && association.relayAddr.sin_port &&
+                IsSameAddr(source, association.relayAddr))
+                return true;
+        }
+        return false;
     }
 
     static bool IsUnexpectedUdpPeer(const UdpIoOperation& operation, int error, DWORD bytes) {
@@ -364,6 +384,10 @@ namespace weave {
         sockaddr_in source = {};
         const sockaddr* sourceAddress = reinterpret_cast<const sockaddr*>(&operation.receivedFrom);
         int sourceLength = operation.receivedFromLen;
+        if (operation.receiveMessage) {
+            sourceLength = operation.nativeMessage.namelen;
+            operation.receiveFlags = operation.nativeMessage.dwFlags;
+        }
 
         if (operation.receivedFrom.ss_family == AF_INET) {
             source = *reinterpret_cast<const sockaddr_in*>(&operation.receivedFrom);
@@ -390,6 +414,17 @@ namespace weave {
                 sourceAddress = reinterpret_cast<const sockaddr*>(&source);
                 sourceLength = sizeof(source);
             }
+        }
+
+        if (operation.appMessage) {
+            // Ancillary data from a relay describes the outer SOCKS5 datagram.
+            if (operation.observation.proxied)
+                operation.receiveFlags &= ~MSG_CTRUNC;
+            const size_t length = operation.observation.proxied ? 0 :
+                std::min<size_t>(operation.nativeMessage.Control.len, operation.control.size());
+            if (length)
+                memcpy(operation.appMessage->Control.buf, operation.control.data(), length);
+            operation.appMessage->Control.len = static_cast<ULONG>(length);
         }
 
         const DWORD available = operation.appBufferSize;
@@ -541,19 +576,30 @@ namespace weave {
         return convert ? static_cast<int>(convert(static_cast<LONG>(io.Internal))) : WSA_OPERATION_ABORTED;
     }
 
-    static int SubmitUdpReceive(UdpIoOperation& operation) {
-        operation.receivedFrom = {};
+    static int ReadUdpDatagram(UdpIoOperation& operation, DWORD& bytes, LPWSAOVERLAPPED overlapped,
+                               LPWSAOVERLAPPED_COMPLETION_ROUTINE completion) {
         operation.receivedFromLen = sizeof(operation.receivedFrom);
         operation.receiveFlags = operation.receiveInputFlags;
+        operation.nativeBuffer = {static_cast<ULONG>(operation.buffer.size()),
+                                  reinterpret_cast<char*>(operation.buffer.data())};
+        auto address = reinterpret_cast<sockaddr*>(&operation.receivedFrom);
+        if (operation.receiveMessage) {
+            operation.nativeMessage = {address, operation.receivedFromLen, &operation.nativeBuffer, 1,
+                                       {static_cast<ULONG>(operation.control.size()), operation.control.data()},
+                                       operation.receiveFlags};
+            return operation.receiveMessage(operation.socket, &operation.nativeMessage, &bytes, overlapped, completion);
+        }
+        return Hooks::Real_WSARecvFrom(operation.socket, &operation.nativeBuffer, 1, &bytes, &operation.receiveFlags,
+                                       address, &operation.receivedFromLen, overlapped, completion);
+    }
+
+    static int SubmitUdpReceive(UdpIoOperation& operation) {
+        operation.receivedFrom = {};
         operation.nativeOverlapped.Internal = 0;
         operation.nativeOverlapped.InternalHigh = 0;
         ResetEvent(operation.nativeEvent);
-        WSABUF buffer{static_cast<ULONG>(operation.buffer.size()), reinterpret_cast<char*>(operation.buffer.data())};
         DWORD bytes = 0;
-        const int result = Hooks::Real_WSARecvFrom(
-            operation.socket, &buffer, 1, &bytes, &operation.receiveFlags,
-            reinterpret_cast<sockaddr*>(&operation.receivedFrom), &operation.receivedFromLen,
-            &operation.nativeOverlapped, nullptr);
+        const int result = ReadUdpDatagram(operation, bytes, &operation.nativeOverlapped, nullptr);
         return result == 0 ? WSA_IO_PENDING : WSAGetLastError();
     }
 
@@ -1072,32 +1118,36 @@ namespace weave {
         if (!call || IsResolvingProxy())
             return Hooks::Real_WSASendTo(s, lpBuffers, dwBufferCount, bytesSentOut, dwFlags, lpTo, iTolen,
                                          lpOverlapped, completionRoutine);
-        sockaddr_in peer = {};
-        if (!lpTo && GetUdpPeer(s, peer)) {
-            lpTo = reinterpret_cast<const sockaddr*>(&peer);
-            iTolen = sizeof(peer);
-        }
-        if (!lpTo || iTolen < static_cast<int>(sizeof(sockaddr_in)) || dwBufferCount == 0 || !lpBuffers) {
+        sockaddr_in destination{};
+        if (!lpBuffers || !dwBufferCount || !GetProxiedUdpDestination(s, lpTo, iTolen, destination))
             return Hooks::Real_WSASendTo(s, lpBuffers, dwBufferCount, bytesSentOut, dwFlags, lpTo, iTolen,
                                          lpOverlapped, completionRoutine);
-        }
-        const sockaddr_in* dst = reinterpret_cast<const sockaddr_in*>(lpTo);
-        if (dst->sin_family != AF_INET || IsDirectUdpDestination(*dst)) {
-            return Hooks::Real_WSASendTo(s, lpBuffers, dwBufferCount, bytesSentOut, dwFlags, lpTo, iTolen,
-                                         lpOverlapped, completionRoutine);
-        }
+        return SendProxiedUdp(s, lpBuffers, dwBufferCount, bytesSentOut, dwFlags, destination,
+                              lpOverlapped, completionRoutine);
+    }
 
-        if (!IsUdpSocket(s)) {
-            return Hooks::Real_WSASendTo(s, lpBuffers, dwBufferCount, bytesSentOut, dwFlags, lpTo, iTolen,
-                                         lpOverlapped, completionRoutine);
+    bool GetProxiedUdpDestination(SOCKET s, const sockaddr* address, int length, sockaddr_in& destination) {
+        if (!address) {
+            if (!GetUdpPeer(s, destination))
+                return false;
+        } else {
+            if (length < static_cast<int>(sizeof(destination)) || address->sa_family != AF_INET)
+                return false;
+            destination = *reinterpret_cast<const sockaddr_in*>(address);
         }
+        return !IsDirectUdpDestination(destination) && IsUdpSocket(s);
+    }
+
+    int SendProxiedUdp(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD bytesSentOut,
+                       DWORD dwFlags, const sockaddr_in& destination, LPWSAOVERLAPPED lpOverlapped,
+                       LPWSAOVERLAPPED_COMPLETION_ROUTINE completionRoutine) {
         auto operation = std::make_shared<UdpIoOperation>();
         operation->socket = s;
-        operation->destination = *dst;
+        operation->destination = destination;
         operation->sendFlags = dwFlags;
         operation->overlapped = lpOverlapped;
         operation->completionRoutine = completionRoutine;
-        operation->buffer = Socks5::EncodeUdpPacket(*dst, nullptr, 0);
+        operation->buffer = Socks5::EncodeUdpPacket(destination, nullptr, 0);
         operation->proxyHeaderSize = Socks5::UdpHeaderSize;
         if (!GatherApplicationBuffers(lpBuffers, dwBufferCount, operation->buffer, operation->appBufferSize))
             return SOCKET_ERROR;
@@ -1105,7 +1155,7 @@ namespace weave {
             return SOCKET_ERROR;
         TrackUdpSocket(s);
 
-        CaptureUdpObservation(s, operation->observation, "WSASendTo", dst);
+        CaptureUdpObservation(s, operation->observation, "WSASendTo", &destination);
         operation->observation.proxied = true;
         if (lpOverlapped) {
             if (!QueueUdpSend(operation))
@@ -1116,7 +1166,7 @@ namespace weave {
 
         const auto mode = IsNonBlockingSocket(s) ? UdpSendMode::Nonblocking : UdpSendMode::Blocking;
         UdpRelay relay;
-        if (!GetUdpRelayForSend(s, relay, *dst, "WSASendTo", mode))
+        if (!GetUdpRelayForSend(s, relay, destination, "WSASendTo", mode))
             return SOCKET_ERROR;
 
         operation->sendRelay = relay;
@@ -1229,6 +1279,14 @@ namespace weave {
             return Hooks::Real_WSARecvFrom(s, lpBuffers, dwBufferCount, bytesReceivedOut, lpFlags, lpFrom,
                                            lpFromlen, lpOverlapped, completionRoutine);
 
+        return ReceiveTrackedUdp(s, lpBuffers, dwBufferCount, bytesReceivedOut, lpFlags, lpFrom, lpFromlen,
+                                 lpOverlapped, completionRoutine);
+    }
+
+    int ReceiveTrackedUdp(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD bytesReceivedOut,
+                          LPDWORD lpFlags, sockaddr* lpFrom, LPINT lpFromlen, LPWSAOVERLAPPED lpOverlapped,
+                          LPWSAOVERLAPPED_COMPLETION_ROUTINE completionRoutine,
+                          LPWSAMSG message, LPFN_WSARECVMSG receive) {
         if (lpFrom && !lpFromlen) {
             WSASetLastError(WSAEFAULT);
             return SOCKET_ERROR;
@@ -1249,6 +1307,20 @@ namespace weave {
         else
             syncOp.emplace();
         auto& operation = lpOverlapped ? *asyncOp : *syncOp;
+        operation.appMessage = message;
+        operation.receiveMessage = receive;
+        if (receive) {
+            if (!message->Control.buf) {
+                WSASetLastError(WSAEFAULT);
+                return SOCKET_ERROR;
+            }
+            try {
+                operation.control.resize(message->Control.len);
+            } catch (const std::bad_alloc&) {
+                WSASetLastError(WSAENOBUFS);
+                return SOCKET_ERROR;
+            }
+        }
         operation.kind = UdpIoKind::Receive;
         operation.socket = s;
         operation.overlapped = lpOverlapped;
@@ -1268,18 +1340,11 @@ namespace weave {
         if (lpOverlapped)
             return BeginUdpReceive(asyncOp);
 
-        WSABUF proxyBuffer = {static_cast<ULONG>(operation.buffer.size()),
-                              reinterpret_cast<char*>(operation.buffer.data())};
         DWORD bytesReceived = 0;
         const uint64_t deadline = UdpReceiveDeadline(s);
         int status;
         for (;;) {
-            operation.receivedFromLen = sizeof(operation.receivedFrom);
-            operation.receiveFlags = operation.receiveInputFlags;
-            status = Hooks::Real_WSARecvFrom(
-                s, &proxyBuffer, 1, &bytesReceived, &operation.receiveFlags,
-                reinterpret_cast<sockaddr*>(&operation.receivedFrom), &operation.receivedFromLen, nullptr,
-                completionRoutine);
+            status = ReadUdpDatagram(operation, bytesReceived, nullptr, completionRoutine);
             const int readError = status == 0 ? 0 : WSAGetLastError();
             if (!IsUnexpectedUdpPeer(operation, readError, readError ? 0 : bytesReceived)) {
                 if (readError)
