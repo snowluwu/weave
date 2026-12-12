@@ -28,8 +28,8 @@ namespace weave {
             !GetProxiedUdpDestination(s, message->name, message->namelen, destination))
             return Hooks::Real_WSASendMsg(s, message, flags, bytesSent, overlapped, completionRoutine);
 
-        // A control buffer carries per-packet options that WSASendTo cannot express. Sending
-        // anyway would put the packet on the wire without the proxy, so the call is refused.
+        // a control buffer carries per-packet options that WSASendTo cannot express.
+        // sending anyway would put the packet on the wire without the proxy, so the call is refused.
         if (message->Control.buf && message->Control.len != 0) {
             if (!g_controlSendReported.exchange(true))
                 LOG_WARN("event=message.send.control_unsupported socket=%llu api=WSASendMsg", (ULONG_PTR)s);
@@ -52,7 +52,7 @@ namespace weave {
         const bool tracked = call && !IsResolvingProxy() && IsTrackedUdpSocket(s);
         LPFN_WSARECVMSG receive = nullptr;
         if (!tracked || message->Control.len) {
-            // Resolve the extension against the provider that owns this socket.
+            // resolve the extension against the provider that owns this socket.
             GUID identifier = WSAID_WSARECVMSG;
             DWORD returned = 0;
             if (Hooks::Real_WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier, sizeof(identifier),
@@ -80,7 +80,7 @@ namespace weave {
             return Hooks::Real_WSAIoctl(s, ioControlCode, inBuffer, inSize, outBuffer, outSize, bytesReturned,
                                         overlapped, completionRoutine);
 
-        // Preserve the request even if the caller uses the same input and output buffer.
+        // preserve the request even if the caller uses the same input and output buffer.
         GUID requested{};
         memcpy(&requested, inBuffer, sizeof(requested));
         const int result = Hooks::Real_WSAIoctl(s, ioControlCode, inBuffer, inSize, outBuffer, outSize,

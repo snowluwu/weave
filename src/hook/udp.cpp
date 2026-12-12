@@ -273,8 +273,14 @@ namespace weave {
     }
 
     bool IsTrackedUdpSocket(SOCKET s) {
-        std::shared_lock<std::shared_mutex> lock(g_stateMutex);
-        return g_udpMap.find(s) != g_udpMap.end();
+        {
+            std::shared_lock<std::shared_mutex> lock(g_stateMutex);
+            if (g_udpMap.find(s) != g_udpMap.end())
+                return true;
+            if (g_udpMap.empty())
+                return false;
+        }
+        return TrackUdpSocket(s, true);
     }
 
     static bool TryGetUdpRelay(SOCKET s, sockaddr_in& relay) {
@@ -294,7 +300,16 @@ namespace weave {
         auto it = g_udpMap.find(operation.socket);
         if (it == g_udpMap.end() || it->second.flowId != operation.observation.flowId)
             return false;
-        return IsSameAddr(source, it->second.relayAddr);
+        if (IsSameAddr(source, it->second.relayAddr))
+            return true;
+
+        // A receive can be posted before another handle establishes the relay.
+        for (const auto& [socket, association] : g_udpMap) {
+            if (association.socketId == it->second.socketId && association.relayAddr.sin_port &&
+                IsSameAddr(source, association.relayAddr))
+                return true;
+        }
+        return false;
     }
 
     static bool IsUnexpectedUdpPeer(const UdpIoOperation& operation, int error, DWORD bytes) {

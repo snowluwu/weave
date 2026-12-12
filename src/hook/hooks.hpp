@@ -20,6 +20,8 @@ namespace weave {
 
         // The flow ID distinguishes socket lifetimes when Winsock reuses a handle.
         uint64_t flowId = 0;
+        // Duplicated handles share a socket but have independent I/O lifetimes.
+        uint64_t socketId = 0;
         uint64_t createdAt = 0, attemptStartedAt = 0, lastSummaryAt = 0;
         uint64_t attempts = 0, generation = 0;
         uint64_t retryAt = 0;

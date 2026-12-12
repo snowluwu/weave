@@ -16,7 +16,7 @@ namespace weave {
 
     void MaintainUdpAssociations();
     bool BindUdpSocket(SOCKET socket);
-    void TrackUdpSocket(SOCKET socket);
+    bool TrackUdpSocket(SOCKET socket, bool duplicatesOnly = false);
     bool IsDirectUdpDestination(const sockaddr_in& destination);
     bool GetUdpRelayForSend(SOCKET socket, UdpRelay& relay, const sockaddr_in& destination, const char* api,
                             UdpSendMode mode, uint64_t expectedFlow = 0, uint64_t deadline = 0);
